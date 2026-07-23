@@ -1,0 +1,8 @@
+# Role Radar dependencies.
+# Everything else the app uses is in the Python standard library.
+
+# Required for the auto-apply agent (browser automation):
+playwright>=1.40
+
+# Required only for the AI screening-question agent (optional feature):
+anthropic>=0.118
