@@ -5,3 +5,4 @@ auth.json
 profile.json
 data/
 bright_main/
+.env
