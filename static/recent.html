@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recent Positions — By Posting Age</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="recent">
+  <nav>
+    <span class="brand">◆ Role Radar</span>
+    <a href="/dashboard">Dashboard</a>
+    <a href="/new_positions">New positions</a>
+    <a href="/recent" class="active">Recent</a>
+    <a href="/tracker">Pipeline</a>
+    <a href="/profile">Profile</a>
+    <span class="meta" id="last-updated"></span>
+  </nav>
+
+  <div class="hero">
+    <h1>Fresh postings,<br><span>sorted by the clock.</span></h1>
+    <p class="subtitle" id="hero-sub">Freshest roles first — grouped by when they were posted.</p>
+  </div>
+
+  <div class="filters">
+    <button class="chip" id="us-toggle">🇺🇸 US only</button>
+    <input type="search" id="search" placeholder="Search title, company…">
+    <span id="cat-chips"></span>
+    <button class="action" id="refresh">Refresh jobs</button>
+    <span class="count-note" id="result-count"></span>
+  </div>
+
+  <div id="groups"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

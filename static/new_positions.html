@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New Positions — Explore by Location</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="new_positions">
+  <nav>
+    <span class="brand">◆ Role Radar</span>
+    <a href="/dashboard">Dashboard</a>
+    <a href="/new_positions" class="active">New positions</a>
+    <a href="/recent">Recent</a>
+    <a href="/tracker">Pipeline</a>
+    <a href="/profile">Profile</a>
+    <span class="meta" id="last-updated"></span>
+  </nav>
+
+  <div class="hero">
+    <h1>Explore positions<br><span>anywhere on the map.</span></h1>
+    <p class="subtitle" id="hero-sub">All tracked roles worldwide — pick one or more locations to narrow down.</p>
+  </div>
+
+  <div class="filters">
+    <div class="loc-picker" id="loc-picker">
+      <button id="loc-toggle">Select locations ▾</button>
+      <div class="loc-menu" id="loc-menu">
+        <input type="text" id="loc-search" placeholder="Filter locations…">
+        <div class="loc-list" id="loc-list"></div>
+      </div>
+    </div>
+    <span class="selected-locs" id="selected-locs"></span>
+    <input type="search" id="search" placeholder="Search title, company…">
+    <span id="cat-chips"></span>
+    <button class="action" id="refresh">Refresh jobs</button>
+    <span class="count-note" id="result-count"></span>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Role</th><th>Category</th><th>Location</th><th>Summary</th><th>Link</th></tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

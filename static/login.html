@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in — Role Radar</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #eef0ff; background: #07070f; padding: 24px;
+}
+body::before {
+  content: ""; position: fixed; inset: -20%; z-index: -1;
+  background:
+    radial-gradient(38% 45% at 12% 8%, rgba(124, 92, 255, 0.50), transparent 70%),
+    radial-gradient(42% 48% at 88% 12%, rgba(0, 194, 255, 0.34), transparent 70%),
+    radial-gradient(45% 50% at 75% 92%, rgba(255, 61, 158, 0.26), transparent 70%),
+    #07070f;
+}
+.card {
+  width: 100%; max-width: 400px; padding: 38px 34px; border-radius: 22px;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(18px);
+}
+.brand {
+  font-size: 24px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 6px;
+  background: linear-gradient(90deg, #a78bfa, #22d3ee, #f472b6);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.sub { color: rgba(238, 240, 255, 0.62); margin-bottom: 26px; font-size: 14px; }
+label { display: block; font-size: 12.5px; font-weight: 700; letter-spacing: 0.05em;
+  text-transform: uppercase; color: rgba(238, 240, 255, 0.6); margin: 16px 0 6px; }
+input {
+  width: 100%; padding: 11px 14px; font: inherit; color: #eef0ff;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+}
+input:focus { outline: none; border-color: #22d3ee; }
+button {
+  width: 100%; margin-top: 24px; padding: 12px; font: inherit; font-weight: 800;
+  color: #fff; border: none; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(90deg, #7c3aed, #06b6d4);
+  box-shadow: 0 6px 24px rgba(124, 58, 237, 0.5);
+}
+.error {
+  display: none; margin-bottom: 14px; padding: 10px 14px; border-radius: 10px;
+  font-size: 13.5px; font-weight: 600; color: #fda4af;
+  background: rgba(244, 63, 94, 0.12); border: 1px solid rgba(244, 63, 94, 0.35);
+}
+.error.show { display: block; }
+</style>
+</head>
+<body>
+  <form class="card" method="POST" action="/login">
+    <div class="brand">◆ Role Radar</div>
+    <div class="sub">Sign in to see your tracked positions.</div>
+    <div class="error" id="err">Wrong username or password — try again.</div>
+    <label for="u">Username</label>
+    <input id="u" name="username" type="text" autocomplete="username" required autofocus>
+    <label for="p">Password</label>
+    <input id="p" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit">Sign in →</button>
+  </form>
+  <script>
+    if (new URLSearchParams(location.search).has("error")) {
+      document.getElementById("err").classList.add("show");
+    }
+  </script>
+</body>
+</html>

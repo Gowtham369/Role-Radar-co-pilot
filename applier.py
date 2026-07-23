@@ -1,0 +1,224 @@
+"""Auto-apply agent: opens a job application page, fills it from profile.json,
+uploads the resume, and either submits (if auto_submit is on and nothing blocks)
+or leaves the browser window open for manual review.
+
+It NEVER attempts CAPTCHAs and never invents answers to custom questions —
+anything it can't fill confidently is left for the user.
+
+Usage:  python3 applier.py <apply_url> [--title T] [--company C] [--headless] [--no-submit] [--shot PATH]
+"""
+import argparse
+import json
+import re
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+BASE = Path(__file__).resolve().parent
+PROFILE_FILE = BASE / "profile.json"
+LOG_FILE = BASE / "data" / "applications.json"
+
+TEXT_FIELD_PATTERNS = [
+    ("first_name", r"first\s*name|given\s*name"),
+    ("last_name", r"last\s*name|family\s*name|surname"),
+    ("full_name", r"^(full\s*)?name\s*\*?$"),
+    ("email", r"e-?mail"),
+    ("phone", r"phone|mobile"),
+    ("location", r"location|current\s*city|^city"),
+    ("linkedin", r"linked\s*-?in"),
+    ("website", r"website|portfolio|personal\s*site|github"),
+]
+COVER_LETTER_RE = re.compile(r"cover\s*letter|why.*join|why.*interested", re.I)
+CAPTCHA_SELECTOR = ("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], "
+                    ".g-recaptcha, .h-captcha, [data-sitekey]")
+SUBMIT_RE = re.compile(r"submit|send application|apply", re.I)
+
+
+def log_entry(entry):
+    entries = json.loads(LOG_FILE.read_text()) if LOG_FILE.exists() else []
+    entries.append(entry)
+    LOG_FILE.parent.mkdir(exist_ok=True)
+    LOG_FILE.write_text(json.dumps(entries, indent=1))
+
+
+def label_for(el):
+    """Best-effort human label for a form control."""
+    for getter in (
+        lambda: el.get_attribute("aria-label"),
+        lambda: el.evaluate(
+            "e => { const l = e.labels && e.labels[0]; return l ? l.innerText : null }"),
+        lambda: el.get_attribute("placeholder"),
+        lambda: el.get_attribute("name"),
+        lambda: el.get_attribute("id"),
+    ):
+        try:
+            value = getter()
+        except Exception:
+            value = None
+        if value and value.strip():
+            return value.strip()
+    return ""
+
+
+def fill_text_fields(page, profile):
+    filled = []
+    profile = dict(profile)
+    profile["full_name"] = f"{profile.get('first_name', '')} {profile.get('last_name', '')}".strip()
+    for el in page.query_selector_all(
+            "input[type='text'], input[type='email'], input[type='tel'], input:not([type]), textarea"):
+        if not el.is_visible() or el.input_value():
+            continue
+        label = label_for(el)
+        if not label:
+            continue
+        if el.evaluate("e => e.tagName") == "TEXTAREA" and COVER_LETTER_RE.search(label):
+            if profile.get("cover_letter"):
+                el.fill(profile["cover_letter"])
+                filled.append(f"cover letter ({label[:40]})")
+            continue
+        if len(label) > 60:
+            continue  # long labels are custom questions — never guess those
+        for key, pattern in TEXT_FIELD_PATTERNS:
+            if re.search(pattern, label, re.I) and profile.get(key):
+                el.fill(profile[key])
+                filled.append(f"{key} ({label[:40]})")
+                break
+    return filled
+
+
+def upload_resume(page, profile):
+    resume = profile.get("resume_path", "")
+    if not resume or not Path(resume).expanduser().is_file():
+        return False
+    for el in page.query_selector_all("input[type='file']"):
+        label = (label_for(el) + " " + (el.get_attribute("accept") or "")).lower()
+        if "cover" in label:
+            continue
+        el.set_input_files(str(Path(resume).expanduser()))
+        return True
+    return False
+
+
+def answer_selects(page, profile):
+    """Answer yes/no dropdowns for work authorization & sponsorship only."""
+    answered = []
+    wanted = [
+        (re.compile(r"authoriz|legally.*work|right to work", re.I), profile.get("work_authorized_us")),
+        (re.compile(r"sponsor", re.I), profile.get("require_sponsorship")),
+    ]
+    for el in page.query_selector_all("select"):
+        if not el.is_visible() or el.input_value():
+            continue
+        label = label_for(el)
+        for pattern, answer in wanted:
+            if label and pattern.search(label) and answer:
+                try:
+                    el.select_option(label=answer)
+                    answered.append(label[:50])
+                except Exception:
+                    pass
+                break
+    return answered
+
+
+def find_blockers(page):
+    blockers = []
+    if page.query_selector(CAPTCHA_SELECTOR):
+        blockers.append("CAPTCHA on page (left for you — never automated)")
+    unfilled = 0
+    for el in page.query_selector_all("input[required], textarea[required], select[required], "
+                                      "[aria-required='true']"):
+        try:
+            if el.is_visible() and not el.input_value():
+                unfilled += 1
+        except Exception:
+            pass
+    if unfilled:
+        blockers.append(f"{unfilled} required field(s) still empty (custom questions)")
+    return blockers
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("url")
+    ap.add_argument("--title", default="")
+    ap.add_argument("--company", default="")
+    ap.add_argument("--headless", action="store_true")
+    ap.add_argument("--no-submit", action="store_true")
+    ap.add_argument("--shot", default="", help="save a screenshot here after filling")
+    args = ap.parse_args()
+
+    profile = json.loads(PROFILE_FILE.read_text())
+    entry = {
+        "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "url": args.url, "title": args.title, "company": args.company,
+        "status": "started", "notes": [],
+    }
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=args.headless)
+        page = browser.new_page(viewport={"width": 1280, "height": 950})
+        try:
+            page.goto(args.url, wait_until="domcontentloaded", timeout=45000)
+            page.wait_for_timeout(2500)
+
+            # Greenhouse/Lever postings often need an "Apply" click to reveal the form
+            if not page.query_selector("input[type='file'], form input[type='email']"):
+                for btn in page.query_selector_all("a, button"):
+                    text = (btn.inner_text() or "").strip().lower()
+                    if text in ("apply", "apply now", "apply for this job", "apply for this position"):
+                        btn.click()
+                        page.wait_for_timeout(2500)
+                        break
+
+            filled = fill_text_fields(page, profile)
+            resume_ok = upload_resume(page, profile)
+            page.wait_for_timeout(1500)  # let async resume upload begin
+            answered = answer_selects(page, profile)
+            blockers = find_blockers(page)
+
+            entry["notes"] = (filled
+                              + ([f"resume uploaded"] if resume_ok else ["resume NOT uploaded"])
+                              + [f"answered: {a}" for a in answered] + blockers)
+
+            if args.shot:
+                page.wait_for_timeout(2000)
+                page.screenshot(path=args.shot, full_page=True)
+
+            if profile.get("auto_submit") and not args.no_submit and not blockers:
+                for btn in page.query_selector_all("button[type='submit'], input[type='submit'], button"):
+                    text = (btn.inner_text() or btn.get_attribute("value") or "").strip()
+                    if btn.is_visible() and text and len(text) < 32 and SUBMIT_RE.search(text):
+                        btn.click()
+                        page.wait_for_timeout(4000)
+                        entry["status"] = "submitted"
+                        break
+                else:
+                    entry["status"] = "filled_no_submit_button"
+            elif args.headless:
+                entry["status"] = "dry_run_filled"
+            else:
+                entry["status"] = "filled_awaiting_your_review"
+                # Keep the window open until the user closes it.
+                try:
+                    page.wait_for_event("close", timeout=0)
+                except Exception:
+                    pass
+                entry["status"] = "review_window_closed"
+        except Exception as exc:
+            entry["status"] = "error"
+            entry["notes"].append(str(exc)[:300])
+        finally:
+            log_entry(entry)
+            try:
+                browser.close()
+            except Exception:
+                pass
+    print(json.dumps(entry, indent=1))
+
+
+if __name__ == "__main__":
+    main()

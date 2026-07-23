@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job Dashboard — US Positions</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="dashboard">
+  <nav>
+    <span class="brand">◆ Role Radar</span>
+    <a href="/dashboard" class="active">Dashboard</a>
+    <a href="/new_positions">New positions</a>
+    <a href="/recent">Recent</a>
+    <a href="/tracker">Pipeline</a>
+    <a href="/profile">Profile</a>
+    <span class="meta" id="last-updated"></span>
+  </nav>
+
+  <div class="hero">
+    <h1>Your next role,<br><span>tracked in real time.</span></h1>
+    <p class="subtitle" id="hero-sub">DevOps · Site Reliability · AI · Data Engineer roles pulled live from company job boards.</p>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="filters">
+    <input type="search" id="search" placeholder="Search title, company, location…">
+    <span id="cat-chips"></span>
+    <button class="chip" id="sort-match" title="Rank jobs by how well they fit your saved skills">⌁ Best match</button>
+    <button class="action" id="refresh">Refresh jobs</button>
+    <span class="count-note" id="result-count"></span>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Role</th><th>Match</th><th>Category</th><th>Location</th><th>Summary</th><th>Link</th></tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

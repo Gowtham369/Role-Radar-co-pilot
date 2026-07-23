@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Template B — Daybreak Editorial</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body {
+  min-height: 100vh;
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #2b2118;
+  background: #faf6f0;
+  padding: 0 0 80px;
+}
+.top {
+  background:
+    radial-gradient(60% 120% at 85% -20%, rgba(255, 183, 77, 0.55), transparent 60%),
+    radial-gradient(50% 100% at 10% -10%, rgba(244, 114, 182, 0.35), transparent 60%),
+    linear-gradient(160deg, #ff7e5f 0%, #feb47b 45%, #ffd56b 100%);
+  padding: 26px clamp(18px, 4vw, 56px) 70px;
+  border-radius: 0 0 36px 36px;
+  position: relative; overflow: hidden;
+}
+.top svg.deco { position: absolute; right: -40px; bottom: -60px; opacity: 0.5; }
+nav { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; margin-bottom: 48px; position: relative; }
+.brand { font-size: 20px; font-weight: 800; color: #401d0e; letter-spacing: -0.02em; }
+nav a { color: rgba(64, 29, 14, 0.75); text-decoration: none; font-weight: 600; padding: 7px 15px; border-radius: 999px; }
+nav a.active { background: #401d0e; color: #ffe9c9; }
+.hero { position: relative; max-width: 680px; }
+.hero h1 { font-family: Georgia, "Times New Roman", serif; font-size: clamp(32px, 5vw, 52px); line-height: 1.08; color: #3a1a0c; font-weight: 700; }
+.hero h1 em { font-style: italic; color: #7c2d12; }
+.hero p { margin-top: 14px; color: rgba(58, 26, 12, 0.75); font-size: 16.5px; max-width: 540px; }
+.wrap { padding: 0 clamp(18px, 4vw, 56px); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin: -34px 0 30px; position: relative; }
+.tile { background: #fffdf9; border-radius: 18px; padding: 18px 20px; box-shadow: 0 10px 30px rgba(122, 62, 14, 0.12); border: 1px solid rgba(122, 62, 14, 0.08); }
+.tile .label { font-size: 12.5px; font-weight: 700; color: #9a6b45; text-transform: uppercase; letter-spacing: 0.06em; display: flex; gap: 8px; align-items: center; }
+.tile .value { font-size: 34px; font-weight: 800; color: #33200f; letter-spacing: -0.02em; }
+.dot { width: 10px; height: 10px; border-radius: 50%; }
+.chips { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 24px; }
+.chip { padding: 8px 18px; border-radius: 999px; font-size: 13.5px; font-weight: 600; background: #fff; color: #7a4a22; border: 1.5px solid #ecd9c3; }
+.chip.on { background: #401d0e; color: #ffe9c9; border-color: #401d0e; }
+.cards { display: grid; gap: 14px; }
+.card {
+  display: grid; grid-template-columns: 5px 1fr auto; gap: 0 18px; align-items: center;
+  background: #fffdf9; border-radius: 16px; padding: 18px 22px 18px 0;
+  border: 1px solid rgba(122, 62, 14, 0.10); box-shadow: 0 4px 16px rgba(122, 62, 14, 0.07);
+}
+.card .bar { align-self: stretch; border-radius: 0 4px 4px 0; background: var(--c); }
+.card h3 { font-size: 16.5px; color: #33200f; }
+.card .meta { color: #9a6b45; font-size: 13px; margin-top: 2px; }
+.card .sum { color: #6b543f; font-size: 13.5px; margin-top: 8px; max-width: 640px; }
+.badge { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--bg); color: var(--c2); }
+.apply { text-decoration: none; background: #401d0e; color: #ffe9c9; font-weight: 700; font-size: 13.5px; padding: 10px 20px; border-radius: 999px; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <svg class="deco" width="380" height="300" viewBox="0 0 380 300"><circle cx="260" cy="160" r="130" fill="#fff" opacity="0.25"/><circle cx="320" cy="90" r="60" fill="#fff" opacity="0.3"/><circle cx="150" cy="240" r="80" fill="#fff" opacity="0.18"/></svg>
+    <nav>
+      <span class="brand">☀ Role Radar</span>
+      <a class="active" href="#">Dashboard</a><a href="#">New positions</a><a href="#">Recent</a>
+    </nav>
+    <div class="hero">
+      <h1>Good morning.<br><em>6 new roles</em> landed overnight.</h1>
+      <p>148 open DevOps, SRE, AI &amp; Data Engineer positions across 32 companies, refreshed at 3AM, 7AM, 10AM and 3PM Central.</p>
+    </div>
+  </div>
+  <div class="wrap">
+    <div class="tiles">
+      <div class="tile"><div class="label">Open roles (US)</div><div class="value">148</div></div>
+      <div class="tile"><div class="label"><span class="dot" style="background:#7c3aed"></span>AI Engineer</div><div class="value">90</div></div>
+      <div class="tile"><div class="label"><span class="dot" style="background:#0d9488"></span>Site Reliability</div><div class="value">31</div></div>
+      <div class="tile"><div class="label"><span class="dot" style="background:#ea580c"></span>Data Engineer</div><div class="value">24</div></div>
+    </div>
+    <div class="chips">
+      <span class="chip on">All roles</span><span class="chip">AI Engineer</span><span class="chip">Data Engineer</span>
+      <span class="chip">DevOps</span><span class="chip">Site Reliability</span>
+    </div>
+    <div class="cards">
+      <div class="card" style="--c:#ea580c">
+        <div class="bar"></div>
+        <div>
+          <h3>Senior Data Engineer</h3>
+          <div class="meta">Vanta · Remote — US · posted today</div>
+          <div class="sum">Build the pipelines behind continuous security monitoring for 8,000+ companies…</div>
+          <span class="badge" style="--bg:#fdeadd;--c2:#c2410c">Data Engineer</span>
+        </div>
+        <a class="apply" href="#">View posting →</a>
+      </div>
+      <div class="card" style="--c:#7c3aed">
+        <div class="bar"></div>
+        <div>
+          <h3>AI Engineer</h3>
+          <div class="meta">GitLab · Remote, US · posted yesterday</div>
+          <div class="sum">Ship AI-powered features across the DevSecOps platform used by 30M registered users…</div>
+          <span class="badge" style="--bg:#efe7fd;--c2:#6d28d9">AI Engineer</span>
+        </div>
+        <a class="apply" href="#">View posting →</a>
+      </div>
+      <div class="card" style="--c:#0d9488">
+        <div class="bar"></div>
+        <div>
+          <h3>Principal Site Reliability Engineer</h3>
+          <div class="meta">Okta · San Francisco, CA · posted this week</div>
+          <div class="sum">Own availability for identity infrastructure securing 18,000+ organizations worldwide…</div>
+          <span class="badge" style="--bg:#dcf3f0;--c2:#0f766e">Site Reliability</span>
+        </div>
+        <a class="apply" href="#">View posting →</a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

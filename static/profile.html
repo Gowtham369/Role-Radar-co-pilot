@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Profile — Role Radar</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px 16px; max-width: 900px; }
+    .field label { display: block; font-size: 12px; font-weight: 700; letter-spacing: 0.05em;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+    .field input, .field select, .field textarea {
+      width: 100%; padding: 10px 13px; font: inherit; color: var(--ink);
+      background: var(--glass); border: 1px solid var(--ring); border-radius: 10px;
+    }
+    .field textarea { min-height: 110px; resize: vertical; }
+    .field.wide { grid-column: 1 / -1; }
+    .switch { display: flex; align-items: center; gap: 10px; padding: 12px 0; color: var(--ink-2); }
+    .save-row { display: flex; align-items: center; gap: 14px; margin: 20px 0 40px; }
+    #save-note { color: #6ee7b7; font-size: 13.5px; font-weight: 600; }
+    .apps-table td { font-size: 13.5px; }
+    .status { font-weight: 700; }
+  </style>
+</head>
+<body data-page="profile">
+  <nav>
+    <span class="brand">◆ Role Radar</span>
+    <a href="/dashboard">Dashboard</a>
+    <a href="/new_positions">New positions</a>
+    <a href="/recent">Recent</a>
+    <a href="/tracker">Pipeline</a>
+    <a href="/profile" class="active">Profile</a>
+    <span class="meta" id="last-updated"></span>
+  </nav>
+
+  <div class="hero">
+    <h1>Your profile,<br><span>your auto-apply fuel.</span></h1>
+    <p class="subtitle">The auto-apply agent fills application forms with exactly what you save here — nothing more.</p>
+  </div>
+
+  <div class="form-grid" id="profile-form">
+    <div class="field"><label>First name</label><input data-k="first_name"></div>
+    <div class="field"><label>Last name</label><input data-k="last_name"></div>
+    <div class="field"><label>Email</label><input data-k="email" type="email"></div>
+    <div class="field"><label>Phone</label><input data-k="phone"></div>
+    <div class="field"><label>Location (City, State)</label><input data-k="location"></div>
+    <div class="field"><label>LinkedIn URL</label><input data-k="linkedin"></div>
+    <div class="field"><label>Website / GitHub</label><input data-k="website"></div>
+    <div class="field"><label>Resume file path (PDF on this Mac)</label><input data-k="resume_path" placeholder="/Users/bhulakshmi/Documents/resume.pdf"></div>
+    <div class="field"><label>Authorized to work in the US?</label>
+      <select data-k="work_authorized_us"><option>Yes</option><option>No</option></select></div>
+    <div class="field"><label>Require visa sponsorship?</label>
+      <select data-k="require_sponsorship"><option>No</option><option>Yes</option></select></div>
+    <div class="field wide"><label>Skills (comma-separated — powers match scoring)</label>
+      <textarea data-k="skills" placeholder="Kubernetes, Terraform, AWS, Python, CI/CD, Docker, Airflow, PyTorch, SQL"></textarea></div>
+    <div class="field wide"><label>Cover letter (used when a form asks for one)</label>
+      <textarea data-k="cover_letter"></textarea></div>
+    <div class="field wide switch">
+      <input type="checkbox" id="auto-submit-box" data-k="auto_submit" style="width:auto">
+      <label for="auto-submit-box" style="margin:0; text-transform:none; font-size:14px; color:var(--ink-2)">
+        Submit automatically after filling (when everything filled cleanly and no CAPTCHA).
+        Unchecked = the agent fills the form and leaves the window open for your final review.
+      </label>
+    </div>
+  </div>
+  <div class="save-row">
+    <button class="action" id="save">Save profile</button>
+    <span id="save-note"></span>
+  </div>
+
+  <div class="group">
+    <h2>Auto-apply history <span class="group-count" id="apps-count">0</span></h2>
+    <div class="table-wrap apps-table">
+      <table>
+        <thead><tr><th>When</th><th>Role</th><th>Status</th><th>Notes</th></tr></thead>
+        <tbody id="apps-rows"><tr><td colspan="4" class="empty">No auto-applications yet.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    async function load() {
+      const p = await (await fetch("/api/profile")).json();
+      document.querySelectorAll("[data-k]").forEach((el) => {
+        const v = p[el.dataset.k];
+        if (el.type === "checkbox") el.checked = !!v; else el.value = v || "";
+      });
+      const apps = await (await fetch("/api/applications")).json();
+      document.getElementById("apps-count").textContent = apps.length;
+      if (apps.length) {
+        document.getElementById("apps-rows").innerHTML = apps.map((a) => `
+          <tr>
+            <td>${esc((a.ts || "").replace("T", " ").slice(0, 16))}</td>
+            <td class="role"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title || a.url)}</a>
+              <div class="company">${esc(a.company || "")}</div></td>
+            <td class="status">${esc(a.status)}</td>
+            <td class="summary">${esc((a.notes || []).join(" · "))}</td>
+          </tr>`).join("");
+      }
+    }
+    document.getElementById("save").addEventListener("click", async () => {
+      const body = {};
+      document.querySelectorAll("[data-k]").forEach((el) => {
+        body[el.dataset.k] = el.type === "checkbox" ? el.checked : el.value.trim();
+      });
+      const r = await fetch("/api/profile", { method: "POST", body: JSON.stringify(body) });
+      document.getElementById("save-note").textContent = r.ok ? "Saved ✓" : "Save failed";
+      setTimeout(() => document.getElementById("save-note").textContent = "", 2500);
+    });
+    load();
+  </script>
+</body>
+</html>

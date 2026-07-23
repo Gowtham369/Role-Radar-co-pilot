@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Template C — Voltage</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body {
+  min-height: 100vh;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #e6ecff;
+  background: #0b1026;
+  padding: 26px clamp(18px, 4vw, 56px) 80px;
+  position: relative; overflow-x: hidden;
+}
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background:
+    linear-gradient(rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(70% 60% at 50% 0%, #000 0%, transparent 100%);
+}
+nav { display: flex; align-items: center; gap: 8px; margin-bottom: 40px; flex-wrap: wrap; }
+.brand { font-size: 19px; font-weight: 800; letter-spacing: -0.01em; margin-right: 20px; color: #fff; }
+.brand b { color: #38bdf8; }
+nav a { color: #8b96c9; text-decoration: none; font-weight: 600; padding: 8px 16px; border-radius: 10px; font-size: 14px; }
+nav a.active { color: #0b1026; background: #38bdf8; box-shadow: 0 0 24px rgba(56, 189, 248, 0.5); }
+.hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 30px; flex-wrap: wrap; margin-bottom: 34px; }
+.hero h1 { font-size: clamp(30px, 4.5vw, 44px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; color: #fff; }
+.hero h1 .hl { color: #38bdf8; text-shadow: 0 0 30px rgba(56, 189, 248, 0.55); }
+.hero p { margin-top: 10px; color: #8b96c9; max-width: 520px; }
+.pulse { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #4ade80;
+  background: rgba(74, 222, 128, 0.10); border: 1px solid rgba(74, 222, 128, 0.35); padding: 8px 16px; border-radius: 999px; }
+.pulse i { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 12px #4ade80; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; margin-bottom: 28px; }
+.tile {
+  background: linear-gradient(150deg, rgba(30, 41, 82, 0.9), rgba(15, 21, 48, 0.9));
+  border: 1px solid rgba(99, 118, 191, 0.25); border-radius: 14px; padding: 18px 20px;
+  position: relative;
+}
+.tile .label { font-size: 12px; color: #8b96c9; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+.tile .value { font-size: 36px; font-weight: 800; letter-spacing: -0.02em; color: #fff; }
+.tile .value small { font-size: 14px; font-weight: 700; color: var(--c); margin-left: 6px; }
+.tile.glow { border-color: rgba(56, 189, 248, 0.6); box-shadow: 0 0 34px rgba(56, 189, 248, 0.22), inset 0 0 24px rgba(56, 189, 248, 0.06); }
+.chips { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 22px; }
+.chip { padding: 8px 17px; border-radius: 10px; font-size: 13.5px; font-weight: 700; color: #aab4e2;
+  background: rgba(30, 41, 82, 0.7); border: 1px solid rgba(99, 118, 191, 0.3); }
+.chip.on { color: #0b1026; background: linear-gradient(90deg, #38bdf8, #818cf8); border-color: transparent; }
+.panel { background: rgba(13, 18, 43, 0.85); border: 1px solid rgba(99, 118, 191, 0.25); border-radius: 16px; overflow: hidden; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: #6376bf;
+  padding: 14px 18px; border-bottom: 1px solid rgba(99, 118, 191, 0.25); background: rgba(30, 41, 82, 0.45); }
+td { padding: 16px 18px; border-bottom: 1px solid rgba(99, 118, 191, 0.14); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: rgba(56, 189, 248, 0.05); }
+.role a { color: #fff; font-weight: 700; text-decoration: none; font-size: 15.5px; }
+.co { color: #8b96c9; font-size: 13px; margin-top: 2px; }
+.badge { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 8px;
+  font-size: 12.5px; font-weight: 700; background: var(--bg); color: var(--c); border: 1px solid var(--b); }
+.loc, .sum { color: #8b96c9; font-size: 13.5px; }
+.sum { max-width: 420px; }
+.apply a { color: #38bdf8; font-weight: 800; font-size: 13.5px; text-decoration: none; white-space: nowrap; }
+.apply a:hover { text-shadow: 0 0 16px rgba(56, 189, 248, 0.8); }
+</style>
+</head>
+<body>
+  <nav>
+    <span class="brand">⚡ ROLE<b>RADAR</b></span>
+    <a class="active" href="#">Dashboard</a><a href="#">New positions</a><a href="#">Recent</a>
+  </nav>
+  <div class="hero">
+    <div>
+      <h1>148 live openings.<br><span class="hl">Zero manual hunting.</span></h1>
+      <p>DevOps · SRE · AI · Data Engineer roles streamed from 32 company boards, auto-synced four times daily.</p>
+    </div>
+    <span class="pulse"><i></i> LIVE · synced 12 min ago</span>
+  </div>
+  <div class="tiles">
+    <div class="tile glow"><div class="label">Open roles (US)</div><div class="value">148<small style="--c:#4ade80">▲6</small></div></div>
+    <div class="tile"><div class="label">AI Engineer</div><div class="value">90<small style="--c:#4ade80">▲4</small></div></div>
+    <div class="tile"><div class="label">Site Reliability</div><div class="value">31<small style="--c:#4ade80">▲1</small></div></div>
+    <div class="tile"><div class="label">Data Engineer</div><div class="value">24<small style="--c:#8b96c9">—</small></div></div>
+  </div>
+  <div class="chips">
+    <span class="chip on">All roles</span><span class="chip">AI Engineer</span><span class="chip">Data Engineer</span>
+    <span class="chip">DevOps</span><span class="chip">Site Reliability</span>
+  </div>
+  <div class="panel">
+    <table>
+      <thead><tr><th>Role</th><th>Category</th><th>Location</th><th>Summary</th><th></th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="role"><a href="#">Senior Data Engineer</a><div class="co">Vanta · posted today</div></td>
+          <td><span class="badge" style="--bg:rgba(251,146,60,.12);--c:#fdba74;--b:rgba(251,146,60,.4)">Data Engineer</span></td>
+          <td class="loc">Remote — US</td>
+          <td class="sum">Build the pipelines behind continuous security monitoring for 8,000+ companies…</td>
+          <td class="apply"><a href="#">VIEW →</a></td>
+        </tr>
+        <tr>
+          <td class="role"><a href="#">AI Engineer</a><div class="co">GitLab · posted yesterday</div></td>
+          <td><span class="badge" style="--bg:rgba(129,140,248,.12);--c:#a5b4fc;--b:rgba(129,140,248,.4)">AI Engineer</span></td>
+          <td class="loc">Remote, US</td>
+          <td class="sum">Ship AI-powered features across the DevSecOps platform used by 30M registered users…</td>
+          <td class="apply"><a href="#">VIEW →</a></td>
+        </tr>
+        <tr>
+          <td class="role"><a href="#">Principal Site Reliability Engineer</a><div class="co">Okta · posted this week</div></td>
+          <td><span class="badge" style="--bg:rgba(45,212,191,.1);--c:#5eead4;--b:rgba(45,212,191,.4)">Site Reliability</span></td>
+          <td class="loc">San Francisco, CA</td>
+          <td class="sum">Own availability for identity infrastructure securing 18,000+ organizations worldwide…</td>
+          <td class="apply"><a href="#">VIEW →</a></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>

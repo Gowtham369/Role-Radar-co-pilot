@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pipeline — Role Radar</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr);
+      gap: 14px; overflow-x: auto; padding-bottom: 16px; align-items: start; }
+    .col { background: var(--panel); border: 1px solid var(--ring); border-radius: 16px;
+      backdrop-filter: blur(18px); display: flex; flex-direction: column; min-height: 120px; }
+    .col > header { display: flex; align-items: center; gap: 8px; padding: 14px 16px;
+      border-bottom: 1px solid var(--grid); font-weight: 700; font-size: 14px; }
+    .col > header .dot { width: 9px; height: 9px; border-radius: 50%; }
+    .col > header .n { margin-left: auto; color: var(--ink-2); background: var(--glass);
+      border: 1px solid var(--ring); border-radius: 999px; font-size: 12px; padding: 1px 9px; }
+    .col-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .col-empty { color: var(--muted); font-size: 12.5px; padding: 8px 4px; }
+    .card { background: var(--glass); border: 1px solid var(--ring); border-radius: 12px; padding: 12px 13px; }
+    .card .t { font-weight: 700; font-size: 13.5px; line-height: 1.3; }
+    .card .t a { color: #fff; text-decoration: none; }
+    .card .t a:hover { text-decoration: underline; }
+    .card .c { color: var(--muted); font-size: 12px; margin: 3px 0 9px; }
+    .card .badge { font-size: 11px; padding: 3px 9px; margin-bottom: 9px; }
+    .card select { width: 100%; padding: 6px 9px; font: inherit; font-size: 12.5px; color: var(--ink);
+      background: rgba(255,255,255,0.05); border: 1px solid var(--ring); border-radius: 8px; margin-bottom: 8px; }
+    .card textarea { width: 100%; min-height: 34px; padding: 7px 9px; font: inherit; font-size: 12.5px;
+      color: var(--ink); background: rgba(255,255,255,0.04); border: 1px solid var(--ring);
+      border-radius: 8px; resize: vertical; }
+    .card .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+    .card .row a { color: var(--accent); font-size: 12px; text-decoration: none; font-weight: 600; }
+    .card .del { margin-left: auto; background: none; border: none; color: var(--muted); cursor: pointer;
+      font-size: 12px; }
+    .card .del:hover { color: #f87171; }
+    .stage-saved .dot { background: #93c5fd; } .stage-applied .dot { background: #c4b5fd; }
+    .stage-interviewing .dot { background: #fdba74; } .stage-offer .dot { background: #6ee7b7; }
+    .stage-rejected .dot { background: #f87171; }
+  </style>
+</head>
+<body data-page="tracker">
+  <nav>
+    <span class="brand">◆ Role Radar</span>
+    <a href="/dashboard">Dashboard</a>
+    <a href="/new_positions">New positions</a>
+    <a href="/recent">Recent</a>
+    <a href="/tracker" class="active">Pipeline</a>
+    <a href="/profile">Profile</a>
+    <span class="meta" id="last-updated"></span>
+  </nav>
+
+  <div class="hero">
+    <h1>Your application<br><span>pipeline.</span></h1>
+    <p class="subtitle">Every role you save or apply to, tracked from first click to offer. Move cards as things progress.</p>
+  </div>
+
+  <div class="board" id="board"><p class="col-empty">Loading…</p></div>
+
+  <script>
+    const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const LABELS = { saved: "Saved", applied: "Applied", interviewing: "Interviewing",
+      offer: "Offer", rejected: "Rejected" };
+    const CAT_CLASS = { "DevOps Engineer": "badge-devops", "Site Reliability Engineer": "badge-sre",
+      "AI Engineer": "badge-ai", "Data Engineer": "badge-data" };
+    let STAGES = [];
+
+    async function api(path, body) {
+      const opts = body ? { method: "POST", body: JSON.stringify(body) } : {};
+      const r = await fetch(path, opts);
+      if (!r.ok) throw new Error(path + " → " + r.status);
+      return r.json();
+    }
+
+    const stageOptions = (cur) => STAGES.map((s) =>
+      `<option value="${s}" ${s === cur ? "selected" : ""}>${LABELS[s]}</option>`).join("");
+
+    const cardHTML = (it) => `
+      <div class="card" data-url="${esc(it.url)}">
+        <div class="t"><a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.title || it.url)}</a></div>
+        <div class="c">${esc(it.company || "")}</div>
+        ${it.category ? `<span class="badge ${CAT_CLASS[it.category] || ""}">${esc(it.category)}</span>` : ""}
+        <select class="move">${stageOptions(it.stage)}</select>
+        <textarea class="note" placeholder="Notes — interview dates, contacts, next steps…">${esc(it.notes || "")}</textarea>
+        <div class="row">
+          <a href="${esc(it.url)}" target="_blank" rel="noopener">View posting →</a>
+          <button class="del">Remove</button>
+        </div>
+      </div>`;
+
+    function render(items) {
+      const board = document.getElementById("board");
+      board.innerHTML = STAGES.map((stage) => {
+        const inCol = items.filter((it) => it.stage === stage);
+        const cards = inCol.length
+          ? inCol.map(cardHTML).join("")
+          : `<p class="col-empty">Nothing here yet.</p>`;
+        return `<section class="col stage-${stage}">
+          <header><i class="dot"></i>${LABELS[stage]}<span class="n">${inCol.length}</span></header>
+          <div class="col-body">${cards}</div>
+        </section>`;
+      }).join("");
+    }
+
+    let ITEMS = [];
+    async function load() {
+      const data = await api("/api/tracker");
+      STAGES = data.stages;
+      ITEMS = data.items;
+      if (!ITEMS.length) {
+        document.getElementById("board").innerHTML =
+          `<p class="col-empty">No tracked roles yet — hit <b>＋ Track</b> or <b>⚡ Auto-apply</b> on the
+           <a href="/dashboard" style="color:var(--accent)">Dashboard</a> to add positions here.</p>`;
+        return;
+      }
+      render(ITEMS);
+    }
+
+    // Delegated events: move stage, edit notes, remove.
+    document.getElementById("board").addEventListener("change", async (e) => {
+      const card = e.target.closest(".card");
+      if (!card || !e.target.classList.contains("move")) return;
+      const url = card.dataset.url;
+      const it = ITEMS.find((x) => x.url === url);
+      it.stage = e.target.value;
+      await api("/api/tracker", { url, stage: it.stage, title: it.title,
+        company: it.company, category: it.category });
+      render(ITEMS);
+    });
+    document.getElementById("board").addEventListener("blur", async (e) => {
+      const card = e.target.closest(".card");
+      if (!card || !e.target.classList.contains("note")) return;
+      const url = card.dataset.url;
+      const it = ITEMS.find((x) => x.url === url);
+      if (it.notes === e.target.value) return;
+      it.notes = e.target.value;
+      await api("/api/tracker", { url, notes: it.notes });
+    }, true);
+    document.getElementById("board").addEventListener("click", async (e) => {
+      if (!e.target.classList.contains("del")) return;
+      const card = e.target.closest(".card");
+      const url = card.dataset.url;
+      await api("/api/tracker/delete", { url });
+      ITEMS = ITEMS.filter((x) => x.url !== url);
+      render(ITEMS);
+    });
+
+    load();
+  </script>
+</body>
+</html>

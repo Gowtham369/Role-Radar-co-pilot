@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+auth.json
+profile.json
+data/
+bright_main/
