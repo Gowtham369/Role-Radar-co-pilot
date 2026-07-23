@@ -261,9 +261,9 @@ async function showApplyModal(job) {
   }
   const p = profileCache || {};
   const ready = p.first_name && p.last_name && p.email && p.resume_path;
-  const mode = p.auto_submit
-    ? "fill the form and <b>submit it automatically</b> (if everything fills cleanly and there is no CAPTCHA)"
-    : "fill the form and <b>leave the window open for your review</b> — you press the final Submit";
+  const aiNote = p.ai_answer_questions
+    ? "AI-drafted answers to screening questions always pause for your review."
+    : "Any custom questions it can't fill are left open for you.";
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay";
   overlay.innerHTML = `
@@ -271,11 +271,16 @@ async function showApplyModal(job) {
       <h2>Approve auto-apply?</h2>
       <p class="m-job"><b>${esc(job.title)}</b> at <b>${esc(job.company)}</b></p>
       ${ready ? `
-        <p class="m-info">The agent will open the application on this Mac and ${mode}.</p>
+        <p class="m-info">The agent will open the application on this Mac and fill it from your profile.</p>
         <p class="m-info">Applying as <b>${esc(p.first_name)} ${esc(p.last_name)}</b> · ${esc(p.email)}<br>
            Resume: <code>${esc(p.resume_path)}</code></p>
-        <p class="m-info m-dim">It never answers custom questions for you and never touches CAPTCHAs —
-           anything it can't fill is left open for you. Change behavior in <a href="/profile">Profile</a>.</p>
+        <label class="m-info" style="display:flex; gap:10px; align-items:flex-start; cursor:pointer">
+          <input type="checkbox" id="one-submit" ${p.auto_submit ? "checked" : ""} style="width:auto; margin-top:3px">
+          <span><b>Auto-submit this one</b> — press the final Submit for me if everything fills cleanly.
+            Leave off to fill and stop for my review. ${aiNote}</span>
+        </label>
+        <p class="m-info m-dim">It never touches CAPTCHAs. This choice applies to this job only;
+           set your default in <a href="/profile">Profile</a>.</p>
         <div class="m-actions">
           <button class="chip" data-act="cancel">Cancel</button>
           <button class="action" data-act="approve">Approve &amp; run</button>
@@ -292,7 +297,9 @@ async function showApplyModal(job) {
       e.target.disabled = true;
       e.target.textContent = "Launching…";
       try {
-        const r = await fetchJSON("/api/apply", { method: "POST", body: JSON.stringify(job) });
+        const oneSubmit = !!(overlay.querySelector("#one-submit") || {}).checked;
+        const body = Object.assign({}, job, { auto_submit: oneSubmit });
+        const r = await fetchJSON("/api/apply", { method: "POST", body: JSON.stringify(body) });
         overlay.querySelector(".modal").innerHTML = `
           <h2>Agent launched ⚡</h2>
           <p class="m-info">Mode: ${esc(r.mode)}.</p>

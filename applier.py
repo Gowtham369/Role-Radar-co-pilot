@@ -17,6 +17,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import agent
+
 BASE = Path(__file__).resolve().parent
 PROFILE_FILE = BASE / "profile.json"
 LOG_FILE = BASE / "data" / "applications.json"
@@ -124,6 +126,58 @@ def answer_selects(page, profile):
     return answered
 
 
+def ai_fill_questions(page, profile, company="", title=""):
+    """Draft answers to the leftover free-text / select questions via the AI agent.
+
+    Runs only when the user has enabled it AND the agent is configured. Anything
+    the agent fills is reported so the caller can force a human review before
+    submitting — AI-drafted answers are never auto-submitted.
+    """
+    if not profile.get("ai_answer_questions") or not agent.enabled():
+        return []
+    filled = []
+    for el in page.query_selector_all("textarea, input[type='text'], input:not([type])"):
+        try:
+            if not el.is_visible() or el.input_value():
+                continue
+        except Exception:
+            continue
+        label = label_for(el)
+        if not label or len(label) < 8:
+            continue  # too short to be a real screening question
+        kind = "textarea" if el.evaluate("e => e.tagName") == "TEXTAREA" else "text"
+        res = agent.answer_question(label, profile, kind=kind, company=company, title=title)
+        if res["can_answer"] and res["answer"]:
+            try:
+                el.fill(res["answer"])
+                filled.append(f"AI answered: {label[:45]}")
+            except Exception:
+                pass
+    for el in page.query_selector_all("select"):
+        try:
+            if not el.is_visible() or el.input_value():
+                continue
+        except Exception:
+            continue
+        label = label_for(el)
+        if not label:
+            continue
+        options = [o.inner_text().strip() for o in el.query_selector_all("option")]
+        options = [o for o in options if o and o.lower() not in
+                   ("select...", "select", "choose", "choose...", "-", "--")]
+        if not options:
+            continue
+        res = agent.answer_question(label, profile, kind="select", options=options,
+                                    company=company, title=title)
+        if res["can_answer"] and res["answer"] in options:
+            try:
+                el.select_option(label=res["answer"])
+                filled.append(f"AI answered: {label[:45]}")
+            except Exception:
+                pass
+    return filled
+
+
 def find_blockers(page):
     blockers = []
     if page.query_selector(CAPTCHA_SELECTOR):
@@ -147,6 +201,8 @@ def main():
     ap.add_argument("--title", default="")
     ap.add_argument("--company", default="")
     ap.add_argument("--headless", action="store_true")
+    ap.add_argument("--submit", action="store_true",
+                    help="force auto-submit for this run (per-job override)")
     ap.add_argument("--no-submit", action="store_true")
     ap.add_argument("--shot", default="", help="save a screenshot here after filling")
     args = ap.parse_args()
@@ -178,17 +234,24 @@ def main():
             resume_ok = upload_resume(page, profile)
             page.wait_for_timeout(1500)  # let async resume upload begin
             answered = answer_selects(page, profile)
+            ai_filled = ai_fill_questions(page, profile, args.company, args.title)
             blockers = find_blockers(page)
 
+            ai_note = (["AI drafted answers — auto-submit held for your review"]
+                       if ai_filled else [])
             entry["notes"] = (filled
                               + ([f"resume uploaded"] if resume_ok else ["resume NOT uploaded"])
-                              + [f"answered: {a}" for a in answered] + blockers)
+                              + [f"answered: {a}" for a in answered] + ai_filled + ai_note + blockers)
 
             if args.shot:
                 page.wait_for_timeout(2000)
                 page.screenshot(path=args.shot, full_page=True)
 
-            if profile.get("auto_submit") and not args.no_submit and not blockers:
+            # --submit forces auto-submit for this job; --no-submit always wins;
+            # otherwise fall back to the profile default.
+            want_submit = (args.submit or profile.get("auto_submit")) and not args.no_submit
+            # AI-drafted answers always pause for human review — never auto-submitted.
+            if want_submit and not blockers and not ai_filled:
                 for btn in page.query_selector_all("button[type='submit'], input[type='submit'], button"):
                     text = (btn.inner_text() or btn.get_attribute("value") or "").strip()
                     if btn.is_visible() and text and len(text) < 32 and SUBMIT_RE.search(text):

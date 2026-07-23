@@ -13,6 +13,7 @@ Run:  python3 server.py   (serves on http://0.0.0.0:8765 — LAN-reachable)
 """
 import hashlib
 import json
+import os
 import secrets
 import subprocess
 import sys
@@ -25,6 +26,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from zoneinfo import ZoneInfo
 
+import agent
 import matching
 import scraper
 
@@ -32,6 +34,28 @@ BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
 DATA_FILE = BASE / "data" / "jobs.json"
 PORT = 8765
+
+
+def load_env():
+    """Load KEY=VALUE lines from a local .env into the environment (without
+    overwriting anything already set). Keeps secrets out of shell history; the
+    file is git-ignored and never web-served, and the applier subprocess inherits
+    these values. Called at import so both the server and the launched applier
+    see e.g. ANTHROPIC_API_KEY."""
+    env_file = BASE / ".env"
+    if not env_file.exists():
+        return
+    for line in env_file.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key, val = key.strip(), val.strip().strip('"').strip("'")
+        if key and val and key not in os.environ:
+            os.environ[key] = val
+
+
+load_env()
 
 MIME = {".html": "text/html", ".css": "text/css", ".js": "application/javascript",
         ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png"}
@@ -94,8 +118,9 @@ def delete_tracked(url):
     return items
 
 PROFILE_KEYS = ["first_name", "last_name", "email", "phone", "location", "linkedin",
-                "website", "resume_path", "cover_letter", "skills", "work_authorized_us",
-                "require_sponsorship", "auto_submit"]
+                "website", "resume_path", "cover_letter", "skills", "experience_summary",
+                "work_authorized_us", "require_sponsorship", "auto_submit",
+                "ai_answer_questions"]
 
 
 def load_skills():
@@ -211,6 +236,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_file(STATIC / "tracker.html")
         elif route == "/api/tracker":
             self._send(HTTPStatus.OK, {"stages": STAGES, "items": load_tracker()})
+        elif route == "/api/agent_status":
+            self._send(HTTPStatus.OK, agent.status())
         elif route == "/api/profile":
             self._send(HTTPStatus.OK, json.loads(PROFILE_FILE.read_text()))
         elif route == "/api/applications":
@@ -253,6 +280,15 @@ class Handler(BaseHTTPRequestHandler):
                     profile[key] = incoming[key]
             PROFILE_FILE.write_text(json.dumps(profile, indent=1))
             return self._send(HTTPStatus.OK, {"status": "saved"})
+        if route == "/api/draft_answer":
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            question = (body.get("question") or "").strip()
+            if not question:
+                return self._send(HTTPStatus.BAD_REQUEST, {"error": "empty question"})
+            profile = json.loads(PROFILE_FILE.read_text())
+            result = agent.answer_question(question, profile, kind="textarea")
+            return self._send(HTTPStatus.OK, result)
         if route == "/api/tracker":
             length = int(self.headers.get("Content-Length") or 0)
             job = json.loads(self.rfile.read(length).decode("utf-8"))
@@ -279,15 +315,21 @@ class Handler(BaseHTTPRequestHandler):
             if missing:
                 return self._send(HTTPStatus.CONFLICT,
                                   {"error": "profile incomplete", "missing": missing})
-            subprocess.Popen(
-                [sys.executable, str(BASE / "applier.py"), url,
-                 "--title", job.get("title", ""), "--company", job.get("company", "")],
-                cwd=str(BASE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # Per-job override from the approval modal (True/False); falls back
+            # to the profile default when the client doesn't send one.
+            override = job.get("auto_submit")
+            effective = override if isinstance(override, bool) else profile.get("auto_submit")
+            cmd = [sys.executable, str(BASE / "applier.py"), url,
+                   "--title", job.get("title", ""), "--company", job.get("company", ""),
+                   "--submit" if effective else "--no-submit"]
+            subprocess.Popen(cmd, cwd=str(BASE),
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             # Launching an application moves the job into the "applied" column.
             upsert_tracked(job, stage="applied")
             return self._send(HTTPStatus.OK, {
                 "status": "launched",
-                "mode": "auto-submit" if profile.get("auto_submit") else "fill, then leave open for review",
+                "mode": ("auto-submit (holds for CAPTCHAs or AI-drafted answers)"
+                         if effective else "fill, then leave open for your review"),
             })
         if route == "/api/refresh":
             if not _refresh_lock.acquire(blocking=False):

@@ -53,6 +53,9 @@
       <select data-k="require_sponsorship"><option>No</option><option>Yes</option></select></div>
     <div class="field wide"><label>Skills (comma-separated — powers match scoring)</label>
       <textarea data-k="skills" placeholder="Kubernetes, Terraform, AWS, Python, CI/CD, Docker, Airflow, PyTorch, SQL"></textarea></div>
+    <div class="field wide"><label>Experience / background (grounds the AI agent — the ONLY facts it may use)</label>
+      <textarea data-k="experience_summary" style="min-height:150px"
+        placeholder="e.g. 4 years as a DevOps Engineer at Acme. Built CI/CD on GitLab + ArgoCD, ran EKS clusters with Terraform, cut deploy time 60%. Led migration to Kafka. B.Tech in CS, 2020. Comfortable with Python, Go, AWS, observability (Datadog/Prometheus)."></textarea></div>
     <div class="field wide"><label>Cover letter (used when a form asks for one)</label>
       <textarea data-k="cover_letter"></textarea></div>
     <div class="field wide switch">
@@ -62,10 +65,31 @@
         Unchecked = the agent fills the form and leaves the window open for your final review.
       </label>
     </div>
+    <div class="field wide switch">
+      <input type="checkbox" id="ai-box" data-k="ai_answer_questions" style="width:auto">
+      <label for="ai-box" style="margin:0; text-transform:none; font-size:14px; color:var(--ink-2)">
+        Let the AI agent draft answers to screening questions (grounded only in your profile above).
+        AI-drafted answers <b>always pause for your review</b> — they are never auto-submitted.
+      </label>
+    </div>
   </div>
   <div class="save-row">
     <button class="action" id="save">Save profile</button>
     <span id="save-note"></span>
+  </div>
+
+  <div class="group">
+    <h2>Screening-question agent <span class="group-count" id="agent-badge">…</span></h2>
+    <p class="subtitle" style="font-size:14px; margin:2px 0 14px" id="agent-status">Checking agent status…</p>
+    <div style="max-width:760px">
+      <textarea id="q-input" placeholder="Try a question an application might ask — e.g. &quot;How many years of experience do you have with Kubernetes?&quot; or &quot;Why do you want to work here?&quot;"
+        style="width:100%; min-height:70px; padding:10px 13px; font:inherit; color:var(--ink); background:var(--glass); border:1px solid var(--ring); border-radius:10px; resize:vertical"></textarea>
+      <div style="display:flex; align-items:center; gap:12px; margin:10px 0">
+        <button class="action" id="draft-btn">Draft answer</button>
+        <span class="count-note" id="draft-note"></span>
+      </div>
+      <div id="draft-out" style="display:none; padding:14px 16px; border-radius:12px; background:var(--glass); border:1px solid var(--ring)"></div>
+    </div>
   </div>
 
   <div class="group">
@@ -110,7 +134,65 @@
       document.getElementById("save-note").textContent = r.ok ? "Saved ✓" : "Save failed";
       setTimeout(() => document.getElementById("save-note").textContent = "", 2500);
     });
+
+    async function loadAgentStatus() {
+      const s = await (await fetch("/api/agent_status")).json();
+      const badge = document.getElementById("agent-badge");
+      const over = s.budget && s.budget.over;
+      badge.textContent = over ? "budget reached" : (s.available ? "ready" : "not set up");
+      badge.style.color = over ? "#f87171" : (s.available ? "#6ee7b7" : "#fdba74");
+      let html = (s.available ? "" : "⚠️ ") + esc(s.reason) + ` · model: <code>${esc(s.model)}</code>`;
+      if (!s.available && /ANTHROPIC_API_KEY/.test(s.reason || "")) {
+        html += `<div style="margin-top:8px; font-size:13px; color:var(--ink-2); max-width:560px">
+          Paste your key into the <code>.env</code> file in the project folder, then restart the server.
+          Get a key at <a href="https://console.anthropic.com" target="_blank" rel="noopener" style="color:var(--accent)">console.anthropic.com</a>
+          — this is API billing, separate from Claude Pro.</div>`;
+      }
+      if (s.budget) {
+        const b = s.budget;
+        const pct = Math.min(100, Math.round(100 * b.spent / b.limit));
+        const col = over ? "#f87171" : (pct >= 80 ? "#fdba74" : "#6ee7b7");
+        html += `<div style="margin-top:12px; max-width:440px">
+          <div style="display:flex; justify-content:space-between; font-size:12.5px; color:var(--ink-2); margin-bottom:6px">
+            <span>Monthly AI spend cap</span>
+            <span><b style="color:var(--ink)">$${b.spent.toFixed(2)}</b> / $${b.limit.toFixed(2)} · ${b.calls} call${b.calls === 1 ? "" : "s"}</span>
+          </div>
+          <div style="height:8px; border-radius:999px; background:var(--glass); border:1px solid var(--ring); overflow:hidden">
+            <div style="height:100%; width:${pct}%; background:${col}; transition:width .3s"></div>
+          </div>
+          ${over ? `<div style="color:#f87171; font-size:13px; margin-top:9px; font-weight:600">🔔 Budget reached — the agent is paused until ${esc(b.month)} rolls over. A desktop alert was sent on this Mac.</div>` : ""}
+        </div>`;
+      }
+      document.getElementById("agent-status").innerHTML = html;
+    }
+    document.getElementById("draft-btn").addEventListener("click", async () => {
+      const q = document.getElementById("q-input").value.trim();
+      const out = document.getElementById("draft-out");
+      const note = document.getElementById("draft-note");
+      if (!q) { note.textContent = "Type a question first."; return; }
+      const btn = document.getElementById("draft-btn");
+      btn.disabled = true; btn.textContent = "Drafting…"; note.textContent = "";
+      try {
+        const r = await (await fetch("/api/draft_answer",
+          { method: "POST", body: JSON.stringify({ question: q }) })).json();
+        out.style.display = "block";
+        if (r.can_answer) {
+          out.innerHTML = `<div style="color:#6ee7b7; font-weight:700; font-size:12.5px; text-transform:uppercase; letter-spacing:.05em; margin-bottom:8px">Drafted answer</div>
+            <div style="white-space:pre-wrap; color:var(--ink)">${esc(r.answer)}</div>`;
+        } else {
+          out.innerHTML = `<div style="color:#fdba74; font-weight:700; font-size:12.5px; text-transform:uppercase; letter-spacing:.05em; margin-bottom:8px">Left for you to answer</div>
+            <div style="color:var(--ink-2)">${esc(r.reason || "The agent declined to answer this one.")}</div>`;
+        }
+      } catch (e) {
+        out.style.display = "block";
+        out.innerHTML = `<div style="color:#f87171">Error: ${esc(e.message)}</div>`;
+      } finally {
+        btn.disabled = false; btn.textContent = "Draft answer";
+      }
+    });
+
     load();
+    loadAgentStatus();
   </script>
 </body>
 </html>
