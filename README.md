@@ -1,5 +1,35 @@
 # Role Radar — Job-Application Co-Pilot
 
+> ## Local fork — H-1B transfer changes
+>
+> This clone diverges from upstream in five ways, all aimed at a candidate who
+> needs H-1B transfer sponsorship:
+>
+> 1. **Visa sponsorship classifier** (`scraper.py`). Every posting is scanned
+>    while the full description is still in hand and tagged
+>    `sponsorship = offered | unknown | excluded`. `excluded` means the posting
+>    refuses sponsorship, restricts to citizens/green-card holders, or requires a
+>    security clearance. Matched evidence is kept in `sponsor_hits` so you can
+>    see *why* a role was dropped. Covered by `test_sponsorship.py` (30 cases).
+> 2. **Sponsorship filter in the API** (`server.py`). `/api/jobs?sponsorship=open`
+>    hides excluded roles; `sponsorship=offered` keeps only explicit yeses.
+>    `/api/meta` reports the three-way split.
+> 3. **Verified company list** (`companies.json`, 120 boards, up from 67).
+>    Rebuild it any time with `python3 tools/discover_companies.py`, which probes
+>    every candidate slug against all three ATS providers and drops the dead ones
+>    — three slugs in the original list (`deel`, `box`, `kraken`) had already
+>    rotted and were silently returning nothing.
+> 4. **Loopback-only server** (`server.py`). Upstream binds `0.0.0.0:8765`,
+>    exposing your name, phone, email, and resume path to the whole LAN behind
+>    one password. Now `127.0.0.1`.
+> 5. **Profile seeded** for DevOps/SRE/Cloud roles in Dallas with
+>    `require_sponsorship: Yes`.
+>
+> Sponsorship language in a posting is a *signal*, not a guarantee — 93% of
+> postings say nothing either way. Verify the company with the
+> [H1BGrader extension](https://h1bgrader.com/extension) before you invest time.
+
+
 A personal, self-hosted dashboard that finds **DevOps / Data / AI / Site Reliability Engineer**
 roles, ranks them against your skills, tracks your applications, and can help fill out and
 answer application forms — with you always in the loop.
@@ -13,7 +43,8 @@ answer application forms — with you always in the loop.
 
 ## Features
 
-- **Job aggregator** — live roles from ~55 companies via public ATS APIs + Remotive, auto-refreshed 4×/day.
+- **Job aggregator** — live roles from 120 verified company boards via public ATS APIs + Remotive, auto-refreshed 4×/day.
+- **Visa sponsorship filter** — every posting tagged `offered` / `unknown` / `excluded`, with the matched phrase kept as evidence.
 - **Match scoring** — every job scored against your skills (mined from the full posting), sortable "best match" first.
 - **Application pipeline** — a kanban board: Saved → Applied → Interviewing → Offer → Rejected, with notes.
 - **Auto-fill applications** — a Playwright agent opens a job's real application page, fills it from your
@@ -39,8 +70,8 @@ answer application forms — with you always in the loop.
 
 ```bash
 # 1. Clone and enter the repo
-git clone https://github.com/bhulakshminarayana1-lumenpulse/bright_main.git
-cd bright_main
+git clone https://github.com/bhulakshminarayana1-lumenpulse/Role-Radar-co-pilot.git role-radar
+cd role-radar
 
 # 2. Create a virtual environment and install dependencies
 python3 -m venv .venv
@@ -158,8 +189,7 @@ solves CAPTCHAs, and it moves the job to **Applied** in your pipeline.
 | `data/agent_alerts.log` | Budget-alert log |
 
 ### The server
-- Listens on **`0.0.0.0:8765`** — reachable at `http://localhost:8765` and on your LAN
-  (`http://<your-ip>:8765`). Sessions are in-memory, so a restart logs you out.
+- Listens on **`127.0.0.1:8765`** — reachable at `http://localhost:8765` from this machine only. Sessions are in-memory, so a restart logs you out.
 - Auto-refreshes jobs at **3, 7, 10, 15** US Central; you can also hit **Refresh jobs** in the UI.
 
 ---

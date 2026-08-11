@@ -146,6 +146,114 @@ def extract_tech(text):
     return out
 
 
+# --- Visa sponsorship classification -------------------------------------
+# Postings are scanned for sponsorship language while the full description is
+# still in hand (the stored summary is truncated, so this cannot be done later).
+# Each job gets sponsorship = "excluded" | "offered" | "unknown".
+#
+# "excluded" is a hard no for a candidate needing an H-1B transfer: the posting
+# either rules out sponsorship, restricts to citizens/green-card holders, or
+# requires a security clearance (which an H-1B holder cannot obtain).
+
+# The word "sponsor" alone is not evidence: postings carry anti-recruiting-scam
+# boilerplate ("these agencies are not authorized, encouraged, or sponsored by
+# us") that reads as a refusal to sponsor a visa. So sponsor-verb patterns only
+# count inside a sentence that also carries an immigration signal.
+SPONSOR_CONTEXT_RE = re.compile(
+    r"\b(?:visas?|immigration|h-?1b|opt\b|ead\b|green\s+card|permanent\s+resident\w*"
+    r"|work\s+authoriz\w+|employment\s+authoriz\w+|sponsorship)\b", re.IGNORECASE)
+
+# Refusals to sponsor. Gated by SPONSOR_CONTEXT_RE.
+SPONSOR_EXCLUDE_PATTERNS = [
+    r"\b(?:not|unable|cannot|can'?t|won'?t|do(?:es)?\s+not|will\s+not)\b[^.]{0,40}\bsponsor",
+    r"\bno\b[^.]{0,20}\b(?:visa\s+)?sponsorship",
+    r"\bwithout\b[^.]{0,30}\bsponsorship",
+    r"\bsponsorship\b[^.]{0,40}\b(?:not\s+available|unavailable|not\s+(?:being\s+)?(?:offered|provided))",
+    r"\bnot\s+eligible\s+for\b[^.]{0,40}\b(?:immigration|visa|sponsor)",
+    r"\bwork\s+authoriz\w+[^.]{0,60}\bwithout\b[^.]{0,30}\bsponsor",
+]
+# Citizenship and clearance bars. Specific enough to stand without the gate:
+# an H-1B holder is neither a citizen nor clearance-eligible.
+SPONSOR_HARD_BAR_PATTERNS = [
+    r"\bu\.?s\.?\s+citizens?\s+only\b",
+    r"\bmust\s+be\s+a\s+u\.?s\.?\s+citizen",
+    r"\bu\.?s\.?\s+citizenship\s+(?:is\s+)?required",
+    r"\bcitizens?\s+or\s+(?:lawful\s+)?permanent\s+residents?\b",
+    r"\bgreen\s+card\s+holders?\s+only\b",
+    r"\b(?:security|government)\s+clearance\b",
+    r"\bts/sci\b",
+    r"\bactive\s+(?:secret|top\s+secret)\b",
+    r"\bpublic\s+trust\s+clearance\b",
+]
+# Affirmative sponsorship. Also gated.
+SPONSOR_OFFER_PATTERNS = [
+    r"\b(?:will|do|does|can|happy\s+to|able\s+to)\b[^.]{0,30}\bsponsor",
+    r"\bvisa\s+sponsorship\b[^.]{0,30}\b(?:available|provided|offered|support)",
+    r"\bsponsorship\s+(?:is\s+)?(?:available|provided|offered)",
+    r"\b(?:we|company)\b[^.]{0,20}\bsponsor\w*\b[^.]{0,30}\bvisa",
+    r"\bimmigration\s+support\b",
+    r"\bh-?1b\s+(?:transfer|sponsorship|visa)\b",
+    r"\brelocation\s+and\s+visa\s+support\b",
+]
+_SPONSOR_EXCLUDE = [re.compile(p, re.IGNORECASE) for p in SPONSOR_EXCLUDE_PATTERNS]
+_SPONSOR_HARD_BAR = [re.compile(p, re.IGNORECASE) for p in SPONSOR_HARD_BAR_PATTERNS]
+_SPONSOR_OFFER = [re.compile(p, re.IGNORECASE) for p in SPONSOR_OFFER_PATTERNS]
+
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+|\n+")
+
+# Periods inside abbreviations would otherwise split "U.S. Citizens only." into
+# two fragments and hide the match. Normalized away before sentence splitting.
+_ABBREVIATIONS = [
+    (re.compile(r"\bU\.\s?S\.\s?A\.", re.IGNORECASE), "USA"),
+    (re.compile(r"\bU\.\s?S\.", re.IGNORECASE), "US"),
+    (re.compile(r"\b(e\.g|i\.e|etc|vs|approx|Inc|Ltd|Corp|Co|Dr|Mr|Ms|Mrs|Jr|Sr|St)\.",
+                re.IGNORECASE), r"\1"),
+]
+
+
+def _normalize(text):
+    for pattern, replacement in _ABBREVIATIONS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def _scan(sentences, patterns, gated):
+    """First matching phrase across `sentences`, or None.
+
+    `gated` patterns only count in a sentence that also carries an immigration
+    signal — that is what keeps recruiting-scam boilerplate out of the results.
+    """
+    for sentence in sentences:
+        if gated and not SPONSOR_CONTEXT_RE.search(sentence):
+            continue
+        for pattern in patterns:
+            m = pattern.search(sentence)
+            if m:
+                return m.group(0).strip()
+    return None
+
+
+def classify_sponsorship(text):
+    """Return ("excluded" | "offered" | "unknown", [matched phrases]).
+
+    An explicit exclusion outranks an offer: postings often advertise general
+    immigration support in boilerplate and then rule it out for this specific
+    role, and for a candidate who needs a transfer the false negative (missing a
+    real opening) is far cheaper than the false positive (a wasted application).
+    """
+    body = _normalize(re.sub(r"[ \t]+", " ", (text or "")))
+    sentences = [s for s in _SENTENCE_SPLIT_RE.split(body) if s.strip()]
+
+    hits = [h for h in (_scan(sentences, _SPONSOR_HARD_BAR, gated=False),
+                        _scan(sentences, _SPONSOR_EXCLUDE, gated=True)) if h]
+    if hits:
+        return "excluded", hits
+    offer = _scan(sentences, _SPONSOR_OFFER, gated=True)
+    if offer:
+        return "offered", [offer]
+    return "unknown", []
+
+
 def summarize(text, limit=240):
     text = strip_html(text)
     if len(text) <= limit:
@@ -168,6 +276,8 @@ def fetch_greenhouse(company):
         if not cat:
             continue
         content = j.get("content", "")
+        full = j["title"] + " " + strip_html(content)
+        sponsorship, sponsor_hits = classify_sponsorship(full)
         jobs.append({
             "title": j["title"],
             "company": company["name"],
@@ -175,7 +285,9 @@ def fetch_greenhouse(company):
             "location": (j.get("location") or {}).get("name", ""),
             "url": j.get("absolute_url", ""),
             "summary": summarize(content),
-            "tech": extract_tech(j["title"] + " " + strip_html(content)),
+            "tech": extract_tech(full),
+            "sponsorship": sponsorship,
+            "sponsor_hits": sponsor_hits,
             "posted_at": (j.get("first_published") or j.get("updated_at") or "")[:10],
             "source": "greenhouse",
         })
@@ -195,6 +307,8 @@ def fetch_lever(company):
             loc = f"{loc} ({country})" if loc else country
         posted = j.get("createdAt")
         desc = j.get("descriptionPlain", "")
+        full = j["text"] + " " + desc
+        sponsorship, sponsor_hits = classify_sponsorship(full)
         jobs.append({
             "title": j["text"],
             "company": company["name"],
@@ -202,7 +316,9 @@ def fetch_lever(company):
             "location": loc,
             "url": j.get("hostedUrl", ""),
             "summary": summarize(desc),
-            "tech": extract_tech(j["text"] + " " + desc),
+            "tech": extract_tech(full),
+            "sponsorship": sponsorship,
+            "sponsor_hits": sponsor_hits,
             "posted_at": datetime.fromtimestamp(posted / 1000, tz=timezone.utc).date().isoformat() if posted else "",
             "source": "lever",
         })
@@ -223,6 +339,8 @@ def fetch_ashby(company):
         if j.get("isRemote") and not any("remote" in l.lower() for l in locs if l):
             locs.append("Remote")
         desc = j.get("descriptionPlain", "")
+        full = j["title"] + " " + desc
+        sponsorship, sponsor_hits = classify_sponsorship(full)
         jobs.append({
             "title": j["title"],
             "company": company["name"],
@@ -230,7 +348,9 @@ def fetch_ashby(company):
             "location": "; ".join(l for l in locs if l),
             "url": j.get("jobUrl", ""),
             "summary": summarize(desc),
-            "tech": extract_tech(j["title"] + " " + desc),
+            "tech": extract_tech(full),
+            "sponsorship": sponsorship,
+            "sponsor_hits": sponsor_hits,
             "posted_at": (j.get("publishedAt") or "")[:10],
             "source": "ashby",
         })
@@ -250,6 +370,8 @@ def fetch_remotive():
         if not cat:
             continue
         desc = strip_html(j.get("description", ""))
+        full = j.get("title", "") + " " + desc
+        sponsorship, sponsor_hits = classify_sponsorship(full)
         jobs.append({
             "title": j.get("title", ""),
             "company": j.get("company_name", "") or "Remotive",
@@ -257,7 +379,9 @@ def fetch_remotive():
             "location": j.get("candidate_required_location", "") or "Remote",
             "url": j.get("url", ""),
             "summary": summarize(desc),
-            "tech": extract_tech(j.get("title", "") + " " + desc),
+            "tech": extract_tech(full),
+            "sponsorship": sponsorship,
+            "sponsor_hits": sponsor_hits,
             "posted_at": (j.get("publication_date") or "")[:10],
             "source": "remotive",
         })

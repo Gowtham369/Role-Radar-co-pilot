@@ -9,7 +9,7 @@ Routes:
   /api/meta         locations, categories, companies, last-updated
   /api/refresh      POST — re-run the scraper
 
-Run:  python3 server.py   (serves on http://0.0.0.0:8765 — LAN-reachable)
+Run:  python3 server.py   (serves on http://127.0.0.1:8765 — this machine only)
 """
 import hashlib
 import json
@@ -34,6 +34,9 @@ BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
 DATA_FILE = BASE / "data" / "jobs.json"
 PORT = 8765
+# Loopback only. The dashboard serves your full profile (name, phone, email,
+# resume path) behind a single password, so it must not be reachable from the LAN.
+HOST = "127.0.0.1"
 
 
 def load_env():
@@ -355,6 +358,14 @@ class Handler(BaseHTTPRequestHandler):
         locs = set(q.get("locations", [""])[0].split("|")) - {""}
         if locs:
             jobs = [j for j in jobs if any(l.lower() in j["location"].lower() for l in locs)]
+        # Visa filter. sponsorship=open drops postings that rule out sponsorship
+        # or demand a clearance; sponsorship=offered keeps only explicit yeses.
+        # Jobs scraped before this feature have no field — treat them as unknown.
+        sponsorship = q.get("sponsorship", [""])[0]
+        if sponsorship == "open":
+            jobs = [j for j in jobs if j.get("sponsorship", "unknown") != "excluded"]
+        elif sponsorship == "offered":
+            jobs = [j for j in jobs if j.get("sponsorship") == "offered"]
         search = q.get("q", [""])[0].strip().lower()
         if search:
             jobs = [j for j in jobs
@@ -388,6 +399,10 @@ class Handler(BaseHTTPRequestHandler):
             "errors": data["errors"],
             "total": len(data["jobs"]),
             "us_total": sum(1 for j in data["jobs"] if j["is_us"]),
+            "sponsorship_counts": {
+                s: sum(1 for j in data["jobs"] if j.get("sponsorship", "unknown") == s)
+                for s in ("offered", "unknown", "excluded")
+            },
             "categories": sorted({j["category"] for j in data["jobs"]}),
             "category_counts": {c: sum(1 for j in data["jobs"] if j["category"] == c)
                                 for c in sorted({j["category"] for j in data["jobs"]})},
@@ -401,6 +416,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=scheduler_loop, daemon=True).start()
-    print(f"Job dashboard running on http://localhost:{PORT}/dashboard (LAN-reachable)")
+    print(f"Job dashboard running on http://localhost:{PORT}/dashboard (this machine only)")
     print(f"Auto-refresh scheduled at {', '.join(f'{h}:00' for h in RUN_HOURS)} US Central time")
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

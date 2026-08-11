@@ -1,75 +1,488 @@
 {
-  "greenhouse": [
-    {"slug": "stripe", "name": "Stripe"},
-    {"slug": "airbnb", "name": "Airbnb"},
-    {"slug": "datadog", "name": "Datadog"},
-    {"slug": "cloudflare", "name": "Cloudflare"},
-    {"slug": "gitlab", "name": "GitLab"},
-    {"slug": "dropbox", "name": "Dropbox"},
-    {"slug": "reddit", "name": "Reddit"},
-    {"slug": "coinbase", "name": "Coinbase"},
-    {"slug": "robinhood", "name": "Robinhood"},
-    {"slug": "instacart", "name": "Instacart"},
-    {"slug": "figma", "name": "Figma"},
-    {"slug": "duolingo", "name": "Duolingo"},
-    {"slug": "anthropic", "name": "Anthropic"},
-    {"slug": "databricks", "name": "Databricks"},
-    {"slug": "mongodb", "name": "MongoDB"},
-    {"slug": "elastic", "name": "Elastic"},
-    {"slug": "okta", "name": "Okta"},
-    {"slug": "twilio", "name": "Twilio"},
-    {"slug": "asana", "name": "Asana"},
-    {"slug": "boxinc", "name": "Box"},
-    {"slug": "discord", "name": "Discord"},
-    {"slug": "affirm", "name": "Affirm"},
-    {"slug": "gusto", "name": "Gusto"},
-    {"slug": "samsara", "name": "Samsara"},
-    {"slug": "vercel", "name": "Vercel"},
-    {"slug": "pinterest", "name": "Pinterest"},
-    {"slug": "lyft", "name": "Lyft"},
-    {"slug": "brex", "name": "Brex"},
-    {"slug": "chime", "name": "Chime"},
-    {"slug": "sofi", "name": "SoFi"},
-    {"slug": "roblox", "name": "Roblox"},
-    {"slug": "flexport", "name": "Flexport"},
-    {"slug": "airtable", "name": "Airtable"},
-    {"slug": "faire", "name": "Faire"},
-    {"slug": "upstart", "name": "Upstart"},
-    {"slug": "marqeta", "name": "Marqeta"},
-    {"slug": "mixpanel", "name": "Mixpanel"},
-    {"slug": "cockroachlabs", "name": "Cockroach Labs"},
-    {"slug": "webflow", "name": "Webflow"},
-    {"slug": "calendly", "name": "Calendly"},
-    {"slug": "squarespace", "name": "Squarespace"},
-    {"slug": "peloton", "name": "Peloton"},
-    {"slug": "gemini", "name": "Gemini"}
-  ],
-  "lever": [
-    {"slug": "plaid", "name": "Plaid"},
-    {"slug": "palantir", "name": "Palantir"},
-    {"slug": "spotify", "name": "Spotify"},
-    {"slug": "kraken", "name": "Kraken"}
-  ],
-  "ashby": [
-    {"slug": "openai", "name": "OpenAI"},
-    {"slug": "linear", "name": "Linear"},
-    {"slug": "ramp", "name": "Ramp"},
-    {"slug": "cursor", "name": "Cursor"},
-    {"slug": "modal", "name": "Modal"},
-    {"slug": "notion", "name": "Notion"},
-    {"slug": "vanta", "name": "Vanta"},
-    {"slug": "deel", "name": "Deel"},
-    {"slug": "supabase", "name": "Supabase"},
-    {"slug": "perplexity", "name": "Perplexity"},
-    {"slug": "harvey", "name": "Harvey"},
-    {"slug": "sierra", "name": "Sierra"},
-    {"slug": "zip", "name": "Zip"},
-    {"slug": "decagon", "name": "Decagon"},
-    {"slug": "replit", "name": "Replit"},
-    {"slug": "baseten", "name": "Baseten"},
-    {"slug": "posthog", "name": "PostHog"},
-    {"slug": "watershed", "name": "Watershed"},
-    {"slug": "sardine", "name": "Sardine"},
-    {"slug": "runway", "name": "Runway"}
-  ]
+ "greenhouse": [
+  {
+   "slug": "waymo",
+   "name": "Waymo"
+  },
+  {
+   "slug": "okta",
+   "name": "Okta"
+  },
+  {
+   "slug": "grafanalabs",
+   "name": "Grafana Labs"
+  },
+  {
+   "slug": "mongodb",
+   "name": "MongoDB"
+  },
+  {
+   "slug": "databricks",
+   "name": "Databricks"
+  },
+  {
+   "slug": "clickhouse",
+   "name": "ClickHouse"
+  },
+  {
+   "slug": "reddit",
+   "name": "Reddit"
+  },
+  {
+   "slug": "pinterest",
+   "name": "Pinterest"
+  },
+  {
+   "slug": "airbnb",
+   "name": "Airbnb"
+  },
+  {
+   "slug": "roblox",
+   "name": "Roblox"
+  },
+  {
+   "slug": "block",
+   "name": "Block"
+  },
+  {
+   "slug": "doordashusa",
+   "name": "DoorDash"
+  },
+  {
+   "slug": "gitlab",
+   "name": "GitLab"
+  },
+  {
+   "slug": "samsara",
+   "name": "Samsara"
+  },
+  {
+   "slug": "affirm",
+   "name": "Affirm"
+  },
+  {
+   "slug": "scaleai",
+   "name": "Scale AI"
+  },
+  {
+   "slug": "anthropic",
+   "name": "Anthropic"
+  },
+  {
+   "slug": "togetherai",
+   "name": "Together AI"
+  },
+  {
+   "slug": "stripe",
+   "name": "Stripe"
+  },
+  {
+   "slug": "coinbase",
+   "name": "Coinbase"
+  },
+  {
+   "slug": "twilio",
+   "name": "Twilio"
+  },
+  {
+   "slug": "brex",
+   "name": "Brex"
+  },
+  {
+   "slug": "adyen",
+   "name": "Adyen"
+  },
+  {
+   "slug": "fivetran",
+   "name": "Fivetran"
+  },
+  {
+   "slug": "lyft",
+   "name": "Lyft"
+  },
+  {
+   "slug": "faire",
+   "name": "Faire"
+  },
+  {
+   "slug": "smartsheet",
+   "name": "Smartsheet"
+  },
+  {
+   "slug": "sumologic",
+   "name": "Sumo Logic"
+  },
+  {
+   "slug": "asana",
+   "name": "Asana"
+  },
+  {
+   "slug": "upstart",
+   "name": "Upstart"
+  },
+  {
+   "slug": "klaviyo",
+   "name": "Klaviyo"
+  },
+  {
+   "slug": "cloudflare",
+   "name": "Cloudflare"
+  },
+  {
+   "slug": "fastly",
+   "name": "Fastly"
+  },
+  {
+   "slug": "robinhood",
+   "name": "Robinhood"
+  },
+  {
+   "slug": "gemini",
+   "name": "Gemini"
+  },
+  {
+   "slug": "boxinc",
+   "name": "Box"
+  },
+  {
+   "slug": "elastic",
+   "name": "Elastic"
+  },
+  {
+   "slug": "datadog",
+   "name": "Datadog"
+  },
+  {
+   "slug": "jfrog",
+   "name": "JFrog"
+  },
+  {
+   "slug": "instacart",
+   "name": "Instacart"
+  },
+  {
+   "slug": "discord",
+   "name": "Discord"
+  },
+  {
+   "slug": "gusto",
+   "name": "Gusto"
+  },
+  {
+   "slug": "chime",
+   "name": "Chime"
+  },
+  {
+   "slug": "calendly",
+   "name": "Calendly"
+  },
+  {
+   "slug": "amplitude",
+   "name": "Amplitude"
+  },
+  {
+   "slug": "iterable",
+   "name": "Iterable"
+  },
+  {
+   "slug": "dropbox",
+   "name": "Dropbox"
+  },
+  {
+   "slug": "webflow",
+   "name": "Webflow"
+  },
+  {
+   "slug": "checkr",
+   "name": "Checkr"
+  },
+  {
+   "slug": "justworks",
+   "name": "Justworks"
+  },
+  {
+   "slug": "remotecom",
+   "name": "Remote"
+  },
+  {
+   "slug": "watershed",
+   "name": "Watershed"
+  },
+  {
+   "slug": "lucidmotors",
+   "name": "Lucid Motors"
+  },
+  {
+   "slug": "nuro",
+   "name": "Nuro"
+  },
+  {
+   "slug": "hubspotjobs",
+   "name": "HubSpot"
+  },
+  {
+   "slug": "circleci",
+   "name": "CircleCI"
+  },
+  {
+   "slug": "figma",
+   "name": "Figma"
+  },
+  {
+   "slug": "sofi",
+   "name": "SoFi"
+  },
+  {
+   "slug": "peloton",
+   "name": "Peloton"
+  },
+  {
+   "slug": "braze",
+   "name": "Braze"
+  },
+  {
+   "slug": "mercury",
+   "name": "Mercury"
+  },
+  {
+   "slug": "carta",
+   "name": "Carta"
+  },
+  {
+   "slug": "labelbox",
+   "name": "Labelbox"
+  },
+  {
+   "slug": "wizinc",
+   "name": "Wiz"
+  },
+  {
+   "slug": "cockroachlabs",
+   "name": "Cockroach Labs"
+  },
+  {
+   "slug": "starburst",
+   "name": "Starburst"
+  },
+  {
+   "slug": "neo4j",
+   "name": "Neo4j"
+  },
+  {
+   "slug": "netlify",
+   "name": "Netlify"
+  },
+  {
+   "slug": "temporaltechnologies",
+   "name": "Temporal"
+  },
+  {
+   "slug": "vercel",
+   "name": "Vercel"
+  },
+  {
+   "slug": "pagerduty",
+   "name": "PagerDuty"
+  },
+  {
+   "slug": "newrelic",
+   "name": "New Relic"
+  },
+  {
+   "slug": "duolingo",
+   "name": "Duolingo"
+  },
+  {
+   "slug": "airtable",
+   "name": "Airtable"
+  },
+  {
+   "slug": "flexport",
+   "name": "Flexport"
+  },
+  {
+   "slug": "squarespace",
+   "name": "Squarespace"
+  },
+  {
+   "slug": "mixpanel",
+   "name": "Mixpanel"
+  },
+  {
+   "slug": "marqeta",
+   "name": "Marqeta"
+  },
+  {
+   "slug": "twitch",
+   "name": "Twitch"
+  },
+  {
+   "slug": "verkada",
+   "name": "Verkada"
+  },
+  {
+   "slug": "betterment",
+   "name": "Betterment"
+  },
+  {
+   "slug": "linkedin",
+   "name": "LinkedIn"
+  },
+  {
+   "slug": "sourcegraph91",
+   "name": "Sourcegraph"
+  }
+ ],
+ "lever": [
+  {
+   "slug": "palantir",
+   "name": "Palantir"
+  },
+  {
+   "slug": "zoox",
+   "name": "Zoox"
+  },
+  {
+   "slug": "spotify",
+   "name": "Spotify"
+  },
+  {
+   "slug": "sonarsource",
+   "name": "SonarSource"
+  },
+  {
+   "slug": "outreach",
+   "name": "Outreach"
+  },
+  {
+   "slug": "anyscale",
+   "name": "Anyscale"
+  },
+  {
+   "slug": "wealthfront",
+   "name": "Wealthfront"
+  },
+  {
+   "slug": "anchorage",
+   "name": "Anchorage Digital"
+  }
+ ],
+ "ashby": [
+  {
+   "slug": "openai",
+   "name": "OpenAI"
+  },
+  {
+   "slug": "perplexity",
+   "name": "Perplexity"
+  },
+  {
+   "slug": "snowflake",
+   "name": "Snowflake"
+  },
+  {
+   "slug": "harvey",
+   "name": "Harvey"
+  },
+  {
+   "slug": "sardine",
+   "name": "Sardine"
+  },
+  {
+   "slug": "crusoe",
+   "name": "Crusoe"
+  },
+  {
+   "slug": "sierra",
+   "name": "Sierra"
+  },
+  {
+   "slug": "nubank",
+   "name": "Nubank"
+  },
+  {
+   "slug": "plaid",
+   "name": "Plaid"
+  },
+  {
+   "slug": "cohere",
+   "name": "Cohere"
+  },
+  {
+   "slug": "baseten",
+   "name": "Baseten"
+  },
+  {
+   "slug": "abridge",
+   "name": "Abridge"
+  },
+  {
+   "slug": "decagon",
+   "name": "Decagon"
+  },
+  {
+   "slug": "replit",
+   "name": "Replit"
+  },
+  {
+   "slug": "posthog",
+   "name": "PostHog"
+  },
+  {
+   "slug": "airbyte",
+   "name": "Airbyte"
+  },
+  {
+   "slug": "benchling",
+   "name": "Benchling"
+  },
+  {
+   "slug": "ramp",
+   "name": "Ramp"
+  },
+  {
+   "slug": "supabase",
+   "name": "Supabase"
+  },
+  {
+   "slug": "confluent",
+   "name": "Confluent"
+  },
+  {
+   "slug": "modal",
+   "name": "Modal"
+  },
+  {
+   "slug": "linear",
+   "name": "Linear"
+  },
+  {
+   "slug": "vanta",
+   "name": "Vanta"
+  },
+  {
+   "slug": "weaviate",
+   "name": "Weaviate"
+  },
+  {
+   "slug": "redis",
+   "name": "Redis"
+  },
+  {
+   "slug": "influxdata",
+   "name": "InfluxData"
+  },
+  {
+   "slug": "cursor",
+   "name": "Cursor"
+  },
+  {
+   "slug": "notion",
+   "name": "Notion"
+  },
+  {
+   "slug": "zip",
+   "name": "Zip"
+  }
+ ]
 }
