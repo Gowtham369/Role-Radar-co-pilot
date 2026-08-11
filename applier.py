@@ -104,26 +104,51 @@ def upload_resume(page, profile):
     return False
 
 
+# Legal-status dropdowns, in priority order — the FIRST rule that matches wins.
+#
+# Order is load-bearing. A "U.S. Person" question routinely spells out that
+# candidates requiring visa sponsorship are not U.S. Persons, so its label
+# contains the word "sponsorship". Testing the sponsorship rule first answered
+# "Are you a U.S. Person?" with the candidate's require_sponsorship value ("Yes")
+# — a false attestation on a real application. Citizenship is tested first, and
+# only ever answered from an explicit profile field.
+SELECT_ANSWER_RULES = [
+    ("us_person", re.compile(
+        r"u\.?s\.?\s*person|\bcitizens?\b|lawful\s+permanent\s+resident|green\s+card", re.I)),
+    ("require_sponsorship", re.compile(r"sponsor", re.I)),
+    ("work_authorized_us", re.compile(r"authoriz|legally.*work|right to work", re.I)),
+]
+
+
 def answer_selects(page, profile):
-    """Answer yes/no dropdowns for work authorization & sponsorship only."""
-    answered = []
-    wanted = [
-        (re.compile(r"authoriz|legally.*work|right to work", re.I), profile.get("work_authorized_us")),
-        (re.compile(r"sponsor", re.I), profile.get("require_sponsorship")),
-    ]
+    """Answer legal-status dropdowns from explicit profile fields only.
+
+    Returns (answered, sensitive) — `sensitive` lists the legal attestations that
+    were filled, which the caller uses to hold auto-submit for human review. A
+    wrong answer here is a misrepresentation to an employer, not a typo.
+    """
+    answered, sensitive = [], []
     for el in page.query_selector_all("select"):
         if not el.is_visible() or el.input_value():
             continue
         label = label_for(el)
-        for pattern, answer in wanted:
-            if label and pattern.search(label) and answer:
+        if not label:
+            continue
+        for key, pattern in SELECT_ANSWER_RULES:
+            if not pattern.search(label):
+                continue
+            answer = profile.get(key)
+            # No explicit value in the profile means we do not know — leave it
+            # blank for the human rather than guessing on a legal question.
+            if answer:
                 try:
                     el.select_option(label=answer)
-                    answered.append(label[:50])
+                    answered.append(f"{key}={answer}: {label[:60]}")
+                    sensitive.append(f"{key}={answer}")
                 except Exception:
                     pass
-                break
-    return answered
+            break  # first matching rule decides; never fall through to a looser one
+    return answered, sensitive
 
 
 def ai_fill_questions(page, profile, company="", title=""):
@@ -233,15 +258,18 @@ def main():
             filled = fill_text_fields(page, profile)
             resume_ok = upload_resume(page, profile)
             page.wait_for_timeout(1500)  # let async resume upload begin
-            answered = answer_selects(page, profile)
+            answered, sensitive = answer_selects(page, profile)
             ai_filled = ai_fill_questions(page, profile, args.company, args.title)
             blockers = find_blockers(page)
 
             ai_note = (["AI drafted answers — auto-submit held for your review"]
                        if ai_filled else [])
+            legal_note = (["legal-status answers filled — auto-submit held for your review: "
+                           + ", ".join(sensitive)] if sensitive else [])
             entry["notes"] = (filled
                               + ([f"resume uploaded"] if resume_ok else ["resume NOT uploaded"])
-                              + [f"answered: {a}" for a in answered] + ai_filled + ai_note + blockers)
+                              + [f"answered: {a}" for a in answered]
+                              + ai_filled + ai_note + legal_note + blockers)
 
             if args.shot:
                 page.wait_for_timeout(2000)
@@ -250,8 +278,10 @@ def main():
             # --submit forces auto-submit for this job; --no-submit always wins;
             # otherwise fall back to the profile default.
             want_submit = (args.submit or profile.get("auto_submit")) and not args.no_submit
-            # AI-drafted answers always pause for human review — never auto-submitted.
-            if want_submit and not blockers and not ai_filled:
+            # AI-drafted answers and legal-status attestations (citizenship, visa
+            # sponsorship, work authorization) always pause for human review —
+            # never auto-submitted, whatever auto_submit says.
+            if want_submit and not blockers and not ai_filled and not sensitive:
                 for btn in page.query_selector_all("button[type='submit'], input[type='submit'], button"):
                     text = (btn.inner_text() or btn.get_attribute("value") or "").strip()
                     if btn.is_visible() and text and len(text) < 32 and SUBMIT_RE.search(text):
