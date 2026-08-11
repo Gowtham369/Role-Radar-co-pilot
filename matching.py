@@ -8,6 +8,11 @@ Zero dependencies — stdlib only, importable by server.py.
 """
 import re
 
+# Number of your skills a posting must name to score 100%. A DevOps posting that
+# hits ~10 of your stack is already a strong match; beyond that the extra terms
+# are boilerplate, so the score saturates rather than rewarding keyword stuffing.
+SATURATION = 10
+
 
 def parse_skills(raw):
     """Split the free-text skills field into a clean, de-duplicated list."""
@@ -58,10 +63,12 @@ def score_job(job, skills):
 
     total = len(skills)
     matched = len(matched_skills)
-    # Coverage of the skill list (0–1), nudged up for title mentions.
-    coverage = matched / total
+    # Score on how much of YOUR stack the posting actually calls for, saturating
+    # at SATURATION hits. Plain coverage (matched/total) punishes a complete
+    # skill list — listing 47 real skills scored worse than listing 8, because no
+    # posting names them all. Absolute overlap is the signal that matters.
     title_bonus = min(0.15, 0.05 * title_hits)
-    pct = round(min(100, 100 * (coverage + title_bonus * coverage)))
+    pct = round(min(100, 100 * (min(matched, SATURATION) / SATURATION + title_bonus)))
 
     return {
         "match_pct": pct,
