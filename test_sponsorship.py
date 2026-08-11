@@ -63,8 +63,35 @@ FALSE_POSITIVE_GUARDS = [
 ]
 
 
+# Government-line roles, detected from the TITLE. These postings rarely say
+# "clearance" anywhere -- Palantir's "SRE - US Government" and Okta's FedRAMP
+# roles read as ordinary listings -- but they gate on U.S. Person status, which
+# an H-1B holder cannot satisfy. 12 such roles reached the shortlist before this.
+# The negatives matter as much: "governance" and "federated" must not trip it.
+GOV_LINE = [
+    ("Ordinary description about Kubernetes and Terraform.",
+     "Site Reliability Engineer - US Government", "excluded"),
+    ("Platform work on our cloud.", "Staff Site Reliability Engineer (FedRAMP)", "excluded"),
+    ("Infrastructure role.", "DevOps Engineer, Public Sector", "excluded"),
+    ("Cloud role.", "Cloud Engineer, GovCloud", "excluded"),
+    ("Defense-adjacent infrastructure.", "Infrastructure Engineer, DoD Programs", "excluded"),
+    ("We sell to government customers among others.", "Senior DevOps Engineer", "unknown"),
+    ("Own our data governance tooling.", "Data Governance Engineer", "unknown"),
+    ("Build our federated identity layer.", "Platform Engineer, Federated Search", "unknown"),
+    ("Standard reliability work.", "Staff Site Reliability Engineer - Kubernetes", "unknown"),
+]
+
+
 def main():
     failures = []
+    for body, title, want in GOV_LINE:
+        got, hits = classify_sponsorship(body, title)
+        if got != want:
+            failures.append((title, want, got))
+            print(f"FAIL  got={got:<9} want={want:<9} title={title[:60]!r}")
+        else:
+            print(f"pass  {got:<9} title={title[:56]!r}")
+
     for text, want in CASES + PRECEDENCE + FALSE_POSITIVE_GUARDS:
         got, hits = classify_sponsorship(text)
         if got != want:
@@ -73,7 +100,7 @@ def main():
         else:
             print(f"pass  {got:<9} {text[:60]!r}")
 
-    total = len(CASES) + len(PRECEDENCE) + len(FALSE_POSITIVE_GUARDS)
+    total = len(CASES) + len(PRECEDENCE) + len(FALSE_POSITIVE_GUARDS) + len(GOV_LINE)
     print(f"\n{total - len(failures)}/{total} passed")
     return 1 if failures else 0
 

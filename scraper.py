@@ -184,7 +184,27 @@ SPONSOR_HARD_BAR_PATTERNS = [
     r"\bts/sci\b",
     r"\bactive\s+(?:secret|top\s+secret)\b",
     r"\bpublic\s+trust\s+clearance\b",
+    r"\bitar\b",
 ]
+
+# Government-line roles, matched against the TITLE only.
+#
+# These rarely say "clearance" anywhere in the description -- Palantir's "SRE -
+# US Government" and Okta's "Staff SRE (FedRAMP)" read as ordinary postings --
+# but FedRAMP and federal delivery work gate on U.S. Person status at minimum,
+# which an H-1B holder cannot satisfy. Title-scoped on purpose: a passing mention
+# of government customers in a company blurb is not a restriction, whereas a
+# government designation in the title is the role's whole identity.
+GOV_LINE_TITLE_PATTERNS = [
+    r"\bfedramp\b",
+    r"\bfederal\b",
+    r"\bgovcloud\b",
+    r"\bu\.?s\.?\s+government\b",
+    r"\bpublic\s+sector\b",
+    r"\bdod\b",
+    r"\bnational\s+security\b",
+]
+_GOV_LINE_TITLE = [re.compile(p, re.IGNORECASE) for p in GOV_LINE_TITLE_PATTERNS]
 # Affirmative sponsorship. Also gated.
 SPONSOR_OFFER_PATTERNS = [
     r"\b(?:will|do|does|can|happy\s+to|able\s+to)\b[^.]{0,30}\bsponsor",
@@ -233,7 +253,7 @@ def _scan(sentences, patterns, gated):
     return None
 
 
-def classify_sponsorship(text):
+def classify_sponsorship(text, title=""):
     """Return ("excluded" | "offered" | "unknown", [matched phrases]).
 
     An explicit exclusion outranks an offer: postings often advertise general
@@ -244,7 +264,10 @@ def classify_sponsorship(text):
     body = _normalize(re.sub(r"[ \t]+", " ", (text or "")))
     sentences = [s for s in _SENTENCE_SPLIT_RE.split(body) if s.strip()]
 
-    hits = [h for h in (_scan(sentences, _SPONSOR_HARD_BAR, gated=False),
+    gov = next((m.group(0).strip() for p in _GOV_LINE_TITLE
+                for m in [p.search(title or "")] if m), None)
+    hits = [h for h in (gov,
+                        _scan(sentences, _SPONSOR_HARD_BAR, gated=False),
                         _scan(sentences, _SPONSOR_EXCLUDE, gated=True)) if h]
     if hits:
         return "excluded", hits
@@ -277,7 +300,7 @@ def fetch_greenhouse(company):
             continue
         content = j.get("content", "")
         full = j["title"] + " " + strip_html(content)
-        sponsorship, sponsor_hits = classify_sponsorship(full)
+        sponsorship, sponsor_hits = classify_sponsorship(full, j["title"])
         jobs.append({
             "title": j["title"],
             "company": company["name"],
@@ -308,7 +331,7 @@ def fetch_lever(company):
         posted = j.get("createdAt")
         desc = j.get("descriptionPlain", "")
         full = j["text"] + " " + desc
-        sponsorship, sponsor_hits = classify_sponsorship(full)
+        sponsorship, sponsor_hits = classify_sponsorship(full, j["text"])
         jobs.append({
             "title": j["text"],
             "company": company["name"],
@@ -340,7 +363,7 @@ def fetch_ashby(company):
             locs.append("Remote")
         desc = j.get("descriptionPlain", "")
         full = j["title"] + " " + desc
-        sponsorship, sponsor_hits = classify_sponsorship(full)
+        sponsorship, sponsor_hits = classify_sponsorship(full, j["title"])
         jobs.append({
             "title": j["title"],
             "company": company["name"],
@@ -371,7 +394,7 @@ def fetch_remotive():
             continue
         desc = strip_html(j.get("description", ""))
         full = j.get("title", "") + " " + desc
-        sponsorship, sponsor_hits = classify_sponsorship(full)
+        sponsorship, sponsor_hits = classify_sponsorship(full, j.get("title", ""))
         jobs.append({
             "title": j.get("title", ""),
             "company": j.get("company_name", "") or "Remotive",
