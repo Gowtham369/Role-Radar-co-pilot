@@ -1,6 +1,10 @@
 """Pull open roles from public ATS job-board APIs (Greenhouse, Lever, Ashby),
 keep the ones matching the tracked role categories, and write data/jobs.json.
 
+Each job also gets two H-1B signals (see sponsors.py): `visa`, what the posting
+text says about sponsorship, and `sponsor`, the employer's DOL filing record
+(only when the index is installed with `python3 sponsors.py install`).
+
 Zero dependencies — stdlib only. Run directly:  python3 scraper.py
 """
 import concurrent.futures
@@ -8,10 +12,13 @@ import html
 import json
 import re
 import sys
-import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+
+import sponsors
+import storage
 
 BASE = Path(__file__).resolve().parent
 DATA_FILE = BASE / "data" / "jobs.json"
@@ -99,8 +106,8 @@ def strip_html(text):
 # Aliases (left) are normalized to a canonical term (right).
 TECH_ALIASES = {
     "k8s": "kubernetes", "golang": "go", "postgresql": "postgres",
-    "gh actions": "github actions", "sklearn": "scikit-learn", "tf": "terraform",
-    "gcp": "google cloud", "vertexai": "vertex ai",
+    "gh actions": "github actions", "sklearn": "scikit-learn",
+    "gcp": "google cloud",
 }
 TECH_TERMS = [
     # DevOps / cloud / infra
@@ -160,30 +167,50 @@ def fetch_json(url):
         return json.loads(resp.read().decode("utf-8"))
 
 
+def slug(company):
+    """Board slug, URL-quoted so a typo in companies.json can't change the path."""
+    return urllib.parse.quote(str(company["slug"]), safe="")
+
+
+def web_url(url):
+    """Keep only http(s) links — the dashboard turns these into clickable links."""
+    url = str(url or "").strip()
+    return url if urllib.parse.urlsplit(url).scheme in ("http", "https") else ""
+
+
 def fetch_greenhouse(company):
-    url = f"https://boards-api.greenhouse.io/v1/boards/{company['slug']}/jobs?content=true"
+    url = f"https://boards-api.greenhouse.io/v1/boards/{slug(company)}/jobs?content=true"
     jobs = []
     for j in fetch_json(url).get("jobs", []):
         cat = categorize(j.get("title", ""))
         if not cat:
             continue
-        content = j.get("content", "")
+        text = strip_html(j.get("content", ""))
         jobs.append({
             "title": j["title"],
             "company": company["name"],
             "category": cat,
             "location": (j.get("location") or {}).get("name", ""),
-            "url": j.get("absolute_url", ""),
-            "summary": summarize(content),
-            "tech": extract_tech(j["title"] + " " + strip_html(content)),
+            "url": web_url(j.get("absolute_url")),
+            "summary": summarize(text),
+            "tech": extract_tech(j["title"] + " " + text),
+            "visa": sponsors.posting_stance(text),
             "posted_at": (j.get("first_published") or j.get("updated_at") or "")[:10],
             "source": "greenhouse",
         })
     return jobs
 
 
+def lever_lists(posting):
+    """Lever keeps requirements in `lists` and `additionalPlain`, outside the description."""
+    parts = [posting.get("additionalPlain") or ""]
+    for block in posting.get("lists") or []:
+        parts.append(strip_html(block.get("content", "")))
+    return " ".join(parts)
+
+
 def fetch_lever(company):
-    url = f"https://api.lever.co/v0/postings/{company['slug']}?mode=json"
+    url = f"https://api.lever.co/v0/postings/{slug(company)}?mode=json"
     jobs = []
     for j in fetch_json(url):
         cat = categorize(j.get("text", ""))
@@ -200,9 +227,10 @@ def fetch_lever(company):
             "company": company["name"],
             "category": cat,
             "location": loc,
-            "url": j.get("hostedUrl", ""),
+            "url": web_url(j.get("hostedUrl")),
             "summary": summarize(desc),
             "tech": extract_tech(j["text"] + " " + desc),
+            "visa": sponsors.posting_stance(desc + " " + lever_lists(j)),
             "posted_at": datetime.fromtimestamp(posted / 1000, tz=timezone.utc).date().isoformat() if posted else "",
             "source": "lever",
         })
@@ -210,7 +238,7 @@ def fetch_lever(company):
 
 
 def fetch_ashby(company):
-    url = f"https://api.ashbyhq.com/posting-api/job-board/{company['slug']}"
+    url = f"https://api.ashbyhq.com/posting-api/job-board/{slug(company)}"
     jobs = []
     for j in fetch_json(url).get("jobs", []):
         if not j.get("isListed", True):
@@ -228,9 +256,10 @@ def fetch_ashby(company):
             "company": company["name"],
             "category": cat,
             "location": "; ".join(l for l in locs if l),
-            "url": j.get("jobUrl", ""),
+            "url": web_url(j.get("jobUrl")),
             "summary": summarize(desc),
             "tech": extract_tech(j["title"] + " " + desc),
+            "visa": sponsors.posting_stance(desc),
             "posted_at": (j.get("publishedAt") or "")[:10],
             "source": "ashby",
         })
@@ -255,13 +284,35 @@ def fetch_remotive():
             "company": j.get("company_name", "") or "Remotive",
             "category": cat,
             "location": j.get("candidate_required_location", "") or "Remote",
-            "url": j.get("url", ""),
+            "url": web_url(j.get("url")),
             "summary": summarize(desc),
             "tech": extract_tech(j.get("title", "") + " " + desc),
+            "visa": sponsors.posting_stance(desc),
             "posted_at": (j.get("publication_date") or "")[:10],
             "source": "remotive",
         })
     return jobs
+
+
+def annotate_sponsors(jobs, companies, verbose=False):
+    """Attach each employer's DOL H-1B record as job["sponsor"] (one index pass).
+
+    A company in companies.json may set "h1b_name" to the exact legal filer
+    name when its brand name doesn't resolve (e.g. "Walt Disney Co").
+    """
+    if not sponsors.index_installed():
+        return
+    pinned = {c["name"]: c.get("h1b_name") or c["name"]
+              for lst in companies.values() for c in lst}
+    names = {job["company"]: pinned.get(job["company"], job["company"]) for job in jobs}
+    try:
+        results = sponsors.lookup_many(set(names.values()))
+    except Exception as exc:  # a damaged index must never cost the whole refresh
+        if verbose:
+            print(f"  H-1B lookup skipped: {exc}", file=sys.stderr)
+        return
+    for job in jobs:
+        job["sponsor"] = results.get(names[job["company"]], {"tier": "unknown"})
 
 
 def scrape(verbose=True):
@@ -302,7 +353,7 @@ def scrape(verbose=True):
     seen, deduped = set(), []
     for job in all_jobs:
         u = job.get("url", "")
-        if u and u in seen:
+        if not u or u in seen:  # no usable link -> nothing to apply to
             continue
         seen.add(u)
         deduped.append(job)
@@ -310,14 +361,14 @@ def scrape(verbose=True):
 
     for job in all_jobs:
         job["is_us"] = is_us_location(job["location"])
+    annotate_sponsors(all_jobs, companies, verbose)
 
     all_jobs.sort(key=lambda j: (j["posted_at"] or ""), reverse=True)
-    DATA_FILE.parent.mkdir(exist_ok=True)
-    DATA_FILE.write_text(json.dumps({
+    storage.write_json(DATA_FILE, {
         "last_updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "errors": errors,
         "jobs": all_jobs,
-    }, indent=1))
+    })
     if verbose:
         print(f"\nSaved {len(all_jobs)} jobs to {DATA_FILE} ({len(errors)} boards failed)")
     return all_jobs, errors

@@ -117,6 +117,19 @@ td.role a { color: #fff; font-weight: 700; text-decoration: none; font-size: 15p
 td.role a:hover { text-decoration: underline; }
 td .company { color: var(--muted); font-size: 13px; margin-top: 2px; }
 td.cat { white-space: nowrap; }
+/* H-1B sponsorship badges under the company name */
+.visas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.visa {
+  display: inline-flex; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  background: var(--vbg); color: var(--vc); border: 1px solid var(--vbd); cursor: help;
+}
+.visa-yes  { --vc: #6ee7b7; --vbg: rgba(52, 211, 153, 0.14); --vbd: rgba(52, 211, 153, 0.38); }
+.visa-ok   { --vc: #93c5fd; --vbg: rgba(96, 165, 250, 0.14); --vbd: rgba(96, 165, 250, 0.36); }
+.visa-warn { --vc: #fdba74; --vbg: rgba(251, 146, 60, 0.14); --vbd: rgba(251, 146, 60, 0.36); }
+.visa-no   { --vc: #fda4af; --vbg: rgba(244, 63, 94, 0.14); --vbd: rgba(244, 63, 94, 0.38); }
+.visa-dim  { --vc: rgba(238, 240, 255, 0.55); --vbg: rgba(255, 255, 255, 0.04); --vbd: rgba(255, 255, 255, 0.14); }
+.visa-guess { border-style: dashed; }
+nav .signout { color: var(--muted); font-size: 13px; }
 .badge {
   display: inline-flex; align-items: center; padding: 5px 13px; border-radius: 999px;
   font-size: 12.5px; font-weight: 600; background: var(--bg); color: var(--c);
