@@ -5,19 +5,20 @@ or leaves the browser window open for manual review.
 It NEVER attempts CAPTCHAs and never invents answers to custom questions —
 anything it can't fill confidently is left for the user.
 
-Usage:  python3 applier.py <apply_url> [--title T] [--company C] [--headless] [--no-submit] [--shot PATH]
+Usage:  python3 applier.py [--title=T] [--company=C] [--headless] [--no-submit] [--shot PATH] -- <apply_url>
 """
 import argparse
 import json
 import re
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
 import agent
+import storage
 
 BASE = Path(__file__).resolve().parent
 PROFILE_FILE = BASE / "profile.json"
@@ -40,10 +41,8 @@ SUBMIT_RE = re.compile(r"submit|send application|apply", re.I)
 
 
 def log_entry(entry):
-    entries = json.loads(LOG_FILE.read_text()) if LOG_FILE.exists() else []
-    entries.append(entry)
-    LOG_FILE.parent.mkdir(exist_ok=True)
-    LOG_FILE.write_text(json.dumps(entries, indent=1))
+    # Atomic write: the dashboard may read this file while an application runs.
+    storage.append_json_list(LOG_FILE, entry, keep=1000)
 
 
 def label_for(el):
@@ -206,8 +205,12 @@ def main():
     ap.add_argument("--no-submit", action="store_true")
     ap.add_argument("--shot", default="", help="save a screenshot here after filling")
     args = ap.parse_args()
+    if urlparse(args.url).scheme != "https":
+        ap.error("the application URL must start with https://")
 
-    profile = json.loads(PROFILE_FILE.read_text())
+    profile = storage.read_json(PROFILE_FILE)
+    if not isinstance(profile, dict):
+        sys.exit("profile.json is missing — fill in the Profile page first.")
     entry = {
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "url": args.url, "title": args.title, "company": args.company,
@@ -240,7 +243,7 @@ def main():
             ai_note = (["AI drafted answers — auto-submit held for your review"]
                        if ai_filled else [])
             entry["notes"] = (filled
-                              + ([f"resume uploaded"] if resume_ok else ["resume NOT uploaded"])
+                              + (["resume uploaded"] if resume_ok else ["resume NOT uploaded"])
                               + [f"answered: {a}" for a in answered] + ai_filled + ai_note + blockers)
 
             if args.shot:

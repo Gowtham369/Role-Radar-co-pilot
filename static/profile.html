@@ -31,6 +31,7 @@
     <a href="/tracker">Pipeline</a>
     <a href="/profile" class="active">Profile</a>
     <span class="meta" id="last-updated"></span>
+    <a href="/logout" class="signout">Sign out</a>
   </nav>
 
   <div class="hero">
@@ -103,8 +104,9 @@
   </div>
 
   <script>
-    const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "")) ? esc(u) : "#");
 
     async function load() {
       const p = await (await fetch("/api/profile")).json();
@@ -118,7 +120,7 @@
         document.getElementById("apps-rows").innerHTML = apps.map((a) => `
           <tr>
             <td>${esc((a.ts || "").replace("T", " ").slice(0, 16))}</td>
-            <td class="role"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title || a.url)}</a>
+            <td class="role"><a href="${safeUrl(a.url)}" target="_blank" rel="noopener">${esc(a.title || a.url)}</a>
               <div class="company">${esc(a.company || "")}</div></td>
             <td class="status">${esc(a.status)}</td>
             <td class="summary">${esc((a.notes || []).join(" · "))}</td>

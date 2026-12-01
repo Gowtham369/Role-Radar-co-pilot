@@ -47,6 +47,7 @@
     <a href="/tracker" class="active">Pipeline</a>
     <a href="/profile">Profile</a>
     <span class="meta" id="last-updated"></span>
+    <a href="/logout" class="signout">Sign out</a>
   </nav>
 
   <div class="hero">
@@ -59,6 +60,7 @@
   <script>
     const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "")) ? esc(u) : "#");
     const LABELS = { saved: "Saved", applied: "Applied", interviewing: "Interviewing",
       offer: "Offer", rejected: "Rejected" };
     const CAT_CLASS = { "DevOps Engineer": "badge-devops", "Site Reliability Engineer": "badge-sre",
@@ -77,13 +79,13 @@
 
     const cardHTML = (it) => `
       <div class="card" data-url="${esc(it.url)}">
-        <div class="t"><a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.title || it.url)}</a></div>
+        <div class="t"><a href="${safeUrl(it.url)}" target="_blank" rel="noopener">${esc(it.title || it.url)}</a></div>
         <div class="c">${esc(it.company || "")}</div>
         ${it.category ? `<span class="badge ${CAT_CLASS[it.category] || ""}">${esc(it.category)}</span>` : ""}
         <select class="move">${stageOptions(it.stage)}</select>
         <textarea class="note" placeholder="Notes — interview dates, contacts, next steps…">${esc(it.notes || "")}</textarea>
         <div class="row">
-          <a href="${esc(it.url)}" target="_blank" rel="noopener">View posting →</a>
+          <a href="${safeUrl(it.url)}" target="_blank" rel="noopener">View posting →</a>
           <button class="del">Remove</button>
         </div>
       </div>`;
