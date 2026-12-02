@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 import agent
+import answers
 import storage
 
 BASE = Path(__file__).resolve().parent
@@ -123,6 +124,44 @@ def answer_selects(page, profile):
                     pass
                 break
     return answered
+
+
+def bank_fill_questions(page):
+    """Fill questions from your saved answer bank (answers.py).
+
+    Returns (filled, held): `held` lists close (not exact) matches, which hold
+    the application for your review like AI-drafted answers do.
+    """
+    items = answers.load()
+    if not items:
+        return [], []
+    filled, held = [], []
+    for el in page.query_selector_all("textarea, input[type='text'], input:not([type]), select"):
+        try:
+            if not el.is_visible() or el.input_value():
+                continue
+            label = label_for(el)
+            if not label or len(label) < 6:
+                continue
+            is_select = el.evaluate("e => e.tagName") == "SELECT"
+            options = None
+            if is_select:
+                options = [o.inner_text().strip() for o in el.query_selector_all("option")]
+                options = [o for o in options if o]
+            hit = answers.lookup(label, options=options, items=items)
+            if not hit:
+                continue
+            if is_select:
+                el.select_option(label=hit["answer"])
+            else:
+                el.fill(hit["answer"])
+            note = f"saved answer: {label[:45]}"
+            filled.append(note)
+            if not hit["exact"]:
+                held.append(note)
+        except Exception:
+            continue
+    return filled, held
 
 
 def ai_fill_questions(page, profile, company="", title=""):
@@ -237,14 +276,18 @@ def main():
             resume_ok = upload_resume(page, profile)
             page.wait_for_timeout(1500)  # let async resume upload begin
             answered = answer_selects(page, profile)
+            bank_filled, bank_held = bank_fill_questions(page)
             ai_filled = ai_fill_questions(page, profile, args.company, args.title)
             blockers = find_blockers(page)
 
             ai_note = (["AI drafted answers — auto-submit held for your review"]
                        if ai_filled else [])
+            if bank_held:
+                ai_note.append("close-match saved answers — auto-submit held for your review")
             entry["notes"] = (filled
                               + (["resume uploaded"] if resume_ok else ["resume NOT uploaded"])
-                              + [f"answered: {a}" for a in answered] + ai_filled + ai_note + blockers)
+                              + [f"answered: {a}" for a in answered] + bank_filled + ai_filled
+                              + ai_note + blockers)
 
             if args.shot:
                 page.wait_for_timeout(2000)
@@ -254,7 +297,7 @@ def main():
             # otherwise fall back to the profile default.
             want_submit = (args.submit or profile.get("auto_submit")) and not args.no_submit
             # AI-drafted answers always pause for human review — never auto-submitted.
-            if want_submit and not blockers and not ai_filled:
+            if want_submit and not blockers and not ai_filled and not bank_held:
                 for btn in page.query_selector_all("button[type='submit'], input[type='submit'], button"):
                     text = (btn.inner_text() or btn.get_attribute("value") or "").strip()
                     if btn.is_visible() and text and len(text) < 32 and SUBMIT_RE.search(text):

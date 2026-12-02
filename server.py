@@ -57,7 +57,10 @@ def load_env():
 load_env()
 
 import agent      # noqa: E402  (needs the .env loaded first)
+import answers    # noqa: E402
 import auth       # noqa: E402
+import filters    # noqa: E402
+import history    # noqa: E402
 import matching   # noqa: E402
 import scraper    # noqa: E402
 import sponsors   # noqa: E402
@@ -106,7 +109,8 @@ STAGES = ["saved", "applied", "interviewing", "offer", "rejected"]
 PROFILE_KEYS = ["first_name", "last_name", "email", "phone", "location", "linkedin",
                 "website", "resume_path", "cover_letter", "skills", "experience_summary",
                 "work_authorized_us", "require_sponsorship", "auto_submit",
-                "ai_answer_questions"]
+                "ai_answer_questions", "strict_filters", "exclude_title_words",
+                "max_years_required", "company_cap_7d", "company_cap_14d"]
 
 # Posting stances that rule a role out for someone who needs a visa.
 VISA_BLOCKERS = ("refuses", "citizens_only")
@@ -251,6 +255,28 @@ def query_jobs(data, q, profile):
     if arg("sponsor") == "1":
         jobs = [j for j in jobs if is_sponsor_friendly(j)]
 
+    # Strict filters (seniority, years, clearance, contract...) and history
+    # (already applied, per-company caps). show_filtered=1 shows them anyway,
+    # each with the reason it would have been hidden.
+    show_filtered = arg("show_filtered") == "1"
+    strict = filters.strict_enabled(profile)
+    seen = history.Index.current()
+    kept, hidden_by = [], {}
+    for j in jobs:
+        why = filters.reasons(j, profile) if strict else []
+        if seen.applied(j):
+            why.append("already applied")
+        else:
+            cap = seen.cap_reason(j.get("company"), profile)
+            if cap:
+                why.append(cap)
+        if why and not show_filtered:
+            key = filters.bucket(why[0])
+            hidden_by[key] = hidden_by.get(key, 0) + 1
+            continue
+        kept.append(dict(j, filtered=why) if why else j)
+    jobs = kept
+
     # Annotate every job with a match score against the saved skills.
     skills = matching.parse_skills(profile.get("skills", ""))
     jobs = [dict(j, **matching.score_job(j, skills)) for j in jobs]
@@ -261,7 +287,8 @@ def query_jobs(data, q, profile):
                   reverse=True)
     return {"last_updated": data.get("last_updated"), "count": len(jobs),
             "has_skills": bool(skills), "needs_sponsorship": needs_sponsorship(profile),
-            "hidden_no_sponsorship": hidden, "jobs": jobs}
+            "hidden_no_sponsorship": hidden, "hidden_by": hidden_by,
+            "hidden_filtered": sum(hidden_by.values()), "jobs": jobs}
 
 
 def job_meta(data):
@@ -432,6 +459,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.OK, agent.status())
         elif route == "/api/profile":
             self._send(HTTPStatus.OK, load_profile())
+        elif route == "/api/answers":
+            self._send(HTTPStatus.OK, answers.load())
         elif route == "/api/applications":
             apps = storage.read_json(APPLICATIONS_FILE, [])
             self._send(HTTPStatus.OK, list(reversed(apps if isinstance(apps, list) else []))[:50])
@@ -454,6 +483,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/tracker/delete": self._untrack,
                 "/api/apply": self._apply,
                 "/api/refresh": self._refresh,
+                "/api/answers": self._save_answer,
+                "/api/answers/delete": self._delete_answer,
             }.get(route)
             if handler is None:
                 return self._send(HTTPStatus.NOT_FOUND, {"error": "not found"})
@@ -496,6 +527,17 @@ class Handler(BaseHTTPRequestHandler):
         if not question:
             raise BadRequest("empty question")
         self._send(HTTPStatus.OK, agent.answer_question(question, load_profile(), kind="textarea"))
+
+    def _save_answer(self):
+        body = self._read_json()
+        try:
+            items = answers.save(_text(body.get("question"), 500), _text(body.get("answer"), 5000))
+        except ValueError as exc:
+            raise BadRequest(str(exc))
+        self._send(HTTPStatus.OK, items)
+
+    def _delete_answer(self):
+        self._send(HTTPStatus.OK, answers.remove(_text(self._read_json().get("question"), 500)))
 
     def _track(self):
         job = self._read_json()

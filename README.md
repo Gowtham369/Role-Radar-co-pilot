@@ -26,6 +26,16 @@ answer application forms — with you always in the loop.
   Department of Labor records) and flags postings that say "no sponsorship" or "US citizens only".
   A **🛂 H-1B sponsors** filter keeps only sponsor-friendly roles. Runs locally; company names you
   look up never leave your machine.
+- **Strict filters** — hides roles above your seniority band (Staff, Principal, Lead, Manager, ...),
+  roles asking for more years than you set, clearance / citizenship roles, contract and part-time
+  roles, and help-desk / support titles. The dashboard says how many were hidden and why.
+- **Application history** — import past applications from other tools (e.g. a Tsenta CSV export) so
+  jobs you've already applied to are hidden and no company gets more than a few applications in a
+  short window (default 2 in 7 days, 4 in 14 days). `python3 history.py stats` shows applications
+  and outcomes per role family.
+- **Saved answers** — answer a recurring form question once (salary, countries you can work in,
+  GitHub, notice period) and auto-fill reuses it. Close-but-not-exact matches hold the application
+  for your review.
 
 ---
 
@@ -138,6 +148,32 @@ given role, and none of this is legal advice. The index and matching rules come 
 
 ---
 
+## Strict filters, history and saved answers
+
+**Strict filters** are on by default. Tune them on the **Profile** page (titles to hide, the most
+years a posting may ask for, the per-company limits) or switch them off there. Add
+`show_filtered=1` to `/api/jobs` to see hidden roles with the reason each was hidden.
+
+**Import history** once, then again whenever you want to refresh it (re-importing replaces the
+previous import from that tool):
+
+```bash
+python3 history.py import-tsenta tsenta_applications.csv tsenta_tracker.csv
+python3 history.py stats
+```
+
+The applications CSV needs `companyName`, `jobTitle`, `url`, `createdAt` and `status` columns; only
+rows with a sent status (`COMPLETED`) count. The optional tracker CSV (`applicationId`, `status`)
+adds outcomes such as `REJECTED` or `INTERVIEWING`. Jobs you move to **Applied** in Role Radar's
+own pipeline count toward the limits too.
+
+**Saved answers** live on the **Profile** page (or `python3 answers.py add "question" "answer"`).
+Auto-fill uses them before the AI agent. An exact match (ignoring case, punctuation and
+"required") is treated like a profile field; a close match is filled but holds the application for
+your review.
+
+---
+
 ## Enabling the AI agent (optional)
 
 The AI screening-question agent needs the `anthropic` package (already in `requirements.txt`) and an API key.
@@ -201,6 +237,8 @@ solves CAPTCHAs, and it moves the job to **Applied** in your pipeline.
 | `data/usage.json` | AI spend ledger (monthly) |
 | `data/agent_alerts.log` | Budget-alert log |
 | `data/h1b/` | H-1B index and lookup cache (created by `sponsors.py install`) |
+| `data/history.json` | Imported application history (created by `history.py import-tsenta`) |
+| `data/answers.json` | Your saved answers to screening questions |
 
 ### The server
 - Listens on **`127.0.0.1:8765`** — only this computer can reach it. To use it from your phone on the
@@ -220,6 +258,9 @@ server.py         stdlib HTTP dashboard + JSON API (port 8765); loads .env
 applier.py        Playwright form-filler (human-in-the-loop; never does CAPTCHAs)
 agent.py          AI screening-question answerer (Anthropic SDK) + $5 budget cap
 sponsors.py       H-1B sponsor index (install/lookup) and posting-language check
+filters.py        Strict filters: seniority, years asked, clearance, contract, support titles
+history.py        Past applications (Tsenta import), already-applied check, per-company limits
+answers.py        Saved answers to recurring screening questions
 auth.py           Password hashing, sessions, sign-in throttling
 storage.py        Atomic JSON file writes shared by everything above
 set_password.py   Create/rotate the dashboard login

@@ -17,6 +17,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+import filters
 import sponsors
 import storage
 
@@ -195,6 +196,7 @@ def fetch_greenhouse(company):
             "summary": summarize(text),
             "tech": extract_tech(j["title"] + " " + text),
             "visa": sponsors.posting_stance(text),
+            **filters.scan_posting(j["title"], text),
             "posted_at": (j.get("first_published") or j.get("updated_at") or "")[:10],
             "source": "greenhouse",
         })
@@ -231,6 +233,7 @@ def fetch_lever(company):
             "summary": summarize(desc),
             "tech": extract_tech(j["text"] + " " + desc),
             "visa": sponsors.posting_stance(desc + " " + lever_lists(j)),
+            **filters.scan_posting(j["text"], desc + " " + lever_lists(j)),
             "posted_at": datetime.fromtimestamp(posted / 1000, tz=timezone.utc).date().isoformat() if posted else "",
             "source": "lever",
         })
@@ -260,6 +263,7 @@ def fetch_ashby(company):
             "summary": summarize(desc),
             "tech": extract_tech(j["title"] + " " + desc),
             "visa": sponsors.posting_stance(desc),
+            **filters.scan_posting(j.get("title", ""), desc),
             "posted_at": (j.get("publishedAt") or "")[:10],
             "source": "ashby",
         })
@@ -288,6 +292,7 @@ def fetch_remotive():
             "summary": summarize(desc),
             "tech": extract_tech(j.get("title", "") + " " + desc),
             "visa": sponsors.posting_stance(desc),
+            **filters.scan_posting(j.get("title", ""), desc),
             "posted_at": (j.get("publication_date") or "")[:10],
             "source": "remotive",
         })

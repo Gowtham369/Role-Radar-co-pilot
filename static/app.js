@@ -169,6 +169,10 @@ async function refreshJobs() {
   if (data.hidden_no_sponsorship) {
     note += ` · ${data.hidden_no_sponsorship} hidden (posting rules out sponsorship)`;
   }
+  if (data.hidden_filtered) {
+    const parts = Object.entries(data.hidden_by || {}).map(([k, n]) => `${n} ${k}`).join(", ");
+    note += ` · ${data.hidden_filtered} filtered out (${parts})`;
+  }
   $("#result-count").textContent = note;
   renderRows(data.jobs);
 }

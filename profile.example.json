@@ -13,5 +13,10 @@
  "work_authorized_us": "Yes",
  "require_sponsorship": "No",
  "auto_submit": false,
- "ai_answer_questions": false
+ "ai_answer_questions": false,
+ "strict_filters": true,
+ "exclude_title_words": "",
+ "max_years_required": "8",
+ "company_cap_7d": "2",
+ "company_cap_14d": "4"
 }
