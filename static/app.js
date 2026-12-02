@@ -25,11 +25,14 @@ const state = {
   locations: new Set(),
   q: "",
   sortByMatch: false,
+  sponsorOnly: false,
 };
 
 const $ = (sel) => document.querySelector(sel);
-const esc = (s) => s.replace(/[&<>"']/g, (c) =>
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Only http(s) links become clickable; anything else (javascript:, data:) is dropped.
+const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "")) ? esc(u) : "#");
 
 async function fetchJSON(url, opts) {
   const r = await fetch(url, opts);
@@ -44,6 +47,7 @@ function jobsURL() {
   if (state.locations.size) p.set("locations", [...state.locations].join("|"));
   if (state.q) p.set("q", state.q);
   if (state.sortByMatch) p.set("sort", "match");
+  if (state.sponsorOnly) p.set("sponsor", "1");
   return "/api/jobs?" + p.toString();
 }
 
@@ -61,18 +65,49 @@ const matchCell = (j) => {
     </td>`;
 };
 
+/* H-1B signals: what the posting says first, then the employer's DOL filing record. */
+const POSTING_BADGES = {
+  refuses: ["visa-no", "No sponsorship", "The posting says it does not sponsor visas."],
+  citizens_only: ["visa-no", "Citizens / clearance only",
+    "The posting requires US citizenship, permanent residency or a security clearance."],
+  offers: ["visa-yes", "Mentions sponsorship", "The posting mentions visa sponsorship."],
+};
+const TIER_BADGES = {
+  strong: ["visa-yes", "H-1B: strong"],
+  moderate: ["visa-ok", "H-1B: moderate"],
+  weak: ["visa-dim", "H-1B: weak"],
+  "staffing-shop": ["visa-warn", "H-1B: staffing firm"],
+  none: ["visa-dim", "No H-1B filings"],
+};
+const sponsorBadges = (j) => {
+  const out = [];
+  const post = POSTING_BADGES[j.visa];
+  if (post) out.push(`<span class="visa ${post[0]}" title="${esc(post[2])}">${esc(post[1])}</span>`);
+  const s = j.sponsor || {};
+  const tier = TIER_BADGES[s.tier];
+  if (tier && j.visa !== "refuses" && j.visa !== "citizens_only") {
+    let tip = s.employer
+      ? `${s.employer}: ${s.lcas} H-1B filings (LCAs) and ${s.green_cards} green-card filings since FY2020, last in ${s.last_year}.`
+      : "";
+    if (s.match === "loose") tip += " Best-guess name match; set h1b_name in companies.json if it's the wrong employer.";
+    out.push(`<span class="visa ${tier[0]}${s.match === "loose" ? " visa-guess" : ""}" title="${esc(tip.trim())}">${esc(tier[1])}${s.match === "loose" ? "?" : ""}</span>`);
+  }
+  return out.length ? `<div class="visas">${out.join("")}</div>` : "";
+};
+
 const rowHTML = (j) => `
     <tr>
       <td class="role">
-        <a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a>
+        <a href="${safeUrl(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a>
         <div class="company">${esc(j.company)}${j.posted_at ? " · " + esc(j.posted_at) : ""}</div>
+        ${sponsorBadges(j)}
       </td>
       ${matchCell(j)}
       <td class="cat"><span class="badge ${CAT_CLASS[j.category] || ""}">${esc(j.category)}</span></td>
       <td class="loc">${esc(j.location || "—")}</td>
       <td class="summary">${esc(j.summary || "")}</td>
       <td class="apply">
-        <a href="${esc(j.url)}" target="_blank" rel="noopener">View posting →</a>
+        <a href="${safeUrl(j.url)}" target="_blank" rel="noopener">View posting →</a>
         <button class="chip track-btn" data-url="${esc(j.url)}" data-title="${esc(j.title)}"
           data-company="${esc(j.company)}" data-category="${esc(j.category)}">＋ Track</button>
         <button class="chip auto-apply" data-url="${esc(j.url)}" data-title="${esc(j.title)}"
@@ -130,7 +165,15 @@ function renderGroups(jobs) {
 
 async function refreshJobs() {
   const data = await fetchJSON(jobsURL());
-  $("#result-count").textContent = `${data.count} position${data.count === 1 ? "" : "s"}`;
+  let note = `${data.count} position${data.count === 1 ? "" : "s"}`;
+  if (data.hidden_no_sponsorship) {
+    note += ` · ${data.hidden_no_sponsorship} hidden (posting rules out sponsorship)`;
+  }
+  if (data.hidden_filtered) {
+    const parts = Object.entries(data.hidden_by || {}).map(([k, n]) => `${n} ${k}`).join(", ");
+    note += ` · ${data.hidden_filtered} filtered out (${parts})`;
+  }
+  $("#result-count").textContent = note;
   renderRows(data.jobs);
 }
 
@@ -211,6 +254,19 @@ function bindSortMatch() {
   btn.addEventListener("click", () => {
     state.sortByMatch = !state.sortByMatch;
     btn.classList.toggle("on", state.sortByMatch);
+    refreshJobs();
+  });
+}
+
+function bindSponsorOnly(meta) {
+  const btn = $("#sponsor-only");
+  if (!btn) return;
+  if (!meta.h1b_index || !meta.h1b_index.installed) {
+    btn.title += ". Employer records need a one-time `python3 sponsors.py install`; until then only posting text counts.";
+  }
+  btn.addEventListener("click", () => {
+    state.sponsorOnly = !state.sponsorOnly;
+    btn.classList.toggle("on", state.sponsorOnly);
     refreshJobs();
   });
 }
@@ -367,6 +423,7 @@ async function init(bind = true) {
     bindCategoryChips(meta);
     bindLocationPicker(meta);
     bindSortMatch();
+    bindSponsorOnly(meta);
     bindUsToggle();
     bindSearch();
     bindRefresh();

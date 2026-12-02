@@ -64,8 +64,11 @@ button {
     <button type="submit">Sign in →</button>
   </form>
   <script>
-    if (new URLSearchParams(location.search).has("error")) {
-      document.getElementById("err").classList.add("show");
+    const err = new URLSearchParams(location.search).get("error");
+    if (err) {
+      const box = document.getElementById("err");
+      if (err === "locked") box.textContent = "Too many failed attempts. Wait 15 minutes, then try again.";
+      box.classList.add("show");
     }
   </script>
 </body>

@@ -23,6 +23,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import storage
+
 MODEL = "claude-sonnet-5"
 
 BASE = Path(__file__).resolve().parent
@@ -31,31 +33,22 @@ USAGE_FILE = BASE / "data" / "usage.json"
 # Monthly spend cap for the AI agent (USD). Override with AGENT_MONTHLY_BUDGET_USD.
 BUDGET_USD = float(os.environ.get("AGENT_MONTHLY_BUDGET_USD", "5") or "5")
 
-# Per-token pricing (USD). Sonnet 5 has intro pricing through 2026-08-31.
-_INTRO_UNTIL = datetime.date(2026, 8, 31)
-_PRICING = {"claude-sonnet-5": {"intro": (2 / 1e6, 10 / 1e6), "std": (3 / 1e6, 15 / 1e6)}}
+# Per-token pricing (USD per token): Sonnet 5 is $2 in / $10 out per million.
+# Cache reads bill at 0.1x input and 5-minute cache writes at 1.25x input.
+_PRICING = {"claude-sonnet-5": (2 / 1e6, 10 / 1e6)}
 
 
 def _rates():
-    tier = "intro" if datetime.date.today() <= _INTRO_UNTIL else "std"
-    return _PRICING.get(MODEL, {"std": (3 / 1e6, 15 / 1e6)}).get(tier, (3 / 1e6, 15 / 1e6))
+    return _PRICING.get(MODEL, _PRICING["claude-sonnet-5"])
 
 
 def _load_usage():
     """Usage ledger for the current calendar month (auto-resets each month)."""
     month = datetime.date.today().strftime("%Y-%m")
-    try:
-        data = json.loads(USAGE_FILE.read_text())
-    except Exception:
-        data = {}
-    if data.get("month") != month:
+    data = storage.read_json(USAGE_FILE, {})
+    if not isinstance(data, dict) or data.get("month") != month:
         data = {"month": month, "spent": 0.0, "calls": 0, "alerted": False}
     return data
-
-
-def _save_usage(data):
-    USAGE_FILE.parent.mkdir(exist_ok=True)
-    USAGE_FILE.write_text(json.dumps(data, indent=1))
 
 
 def budget_status():
@@ -99,13 +92,14 @@ def _record_cost(usage):
             + (usage.output_tokens or 0) * out_rate
             + (getattr(usage, "cache_read_input_tokens", 0) or 0) * in_rate * 0.1
             + (getattr(usage, "cache_creation_input_tokens", 0) or 0) * in_rate * 1.25)
-    d = _load_usage()
-    d["spent"] = d.get("spent", 0.0) + cost
-    d["calls"] = d.get("calls", 0) + 1
-    crossed = d["spent"] >= BUDGET_USD and not d.get("alerted")
-    if crossed:
-        d["alerted"] = True
-    _save_usage(d)
+    with storage.lock_for(USAGE_FILE):
+        d = _load_usage()
+        d["spent"] = d.get("spent", 0.0) + cost
+        d["calls"] = d.get("calls", 0) + 1
+        crossed = d["spent"] >= BUDGET_USD and not d.get("alerted")
+        if crossed:
+            d["alerted"] = True
+        storage.write_json(USAGE_FILE, d)
     if crossed:
         _alert(d["spent"])
     return cost
@@ -242,9 +236,9 @@ def answer_question(question, profile, kind="textarea", options=None, company=""
             messages=[{"role": "user", "content": "\n".join(parts)}],
             output_config={"format": {"type": "json_schema", "schema": ANSWER_SCHEMA}},
         )
+        _record_cost(resp.usage)  # bill every call against the budget, even if parsing fails
         text = next((b.text for b in resp.content if b.type == "text"), "")
         data = json.loads(text)
-        _record_cost(resp.usage)  # bill this call against the monthly budget
     except Exception as exc:
         return {"can_answer": False, "answer": "", "reason": f"agent error: {str(exc)[:200]}"}
 

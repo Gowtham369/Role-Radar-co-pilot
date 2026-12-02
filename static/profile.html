@@ -31,6 +31,7 @@
     <a href="/tracker">Pipeline</a>
     <a href="/profile" class="active">Profile</a>
     <span class="meta" id="last-updated"></span>
+    <a href="/logout" class="signout">Sign out</a>
   </nav>
 
   <div class="hero">
@@ -72,6 +73,19 @@
         AI-drafted answers <b>always pause for your review</b> — they are never auto-submitted.
       </label>
     </div>
+    <div class="field wide switch">
+      <input type="checkbox" id="strict-box" data-k="strict_filters" data-default="on" style="width:auto">
+      <label for="strict-box" style="margin:0; text-transform:none; font-size:14px; color:var(--ink-2)">
+        Strict filters: hide roles above your seniority band, roles asking for more years than you have,
+        clearance or citizenship roles, contract / part-time roles, roles you've already applied to,
+        and companies you've applied to too often lately.
+      </label>
+    </div>
+    <div class="field wide"><label>Hide titles containing (comma-separated; blank = Staff, Principal, Lead, Manager, Director, Head, VP, Architect…)</label>
+      <input data-k="exclude_title_words" placeholder="staff, principal, distinguished, lead, manager, director, head, vp, architect"></div>
+    <div class="field"><label>Hide roles asking for more than N years</label><input data-k="max_years_required" placeholder="8"></div>
+    <div class="field"><label>Company limit: applications per 7 days / 14 days</label>
+      <div style="display:flex; gap:8px"><input data-k="company_cap_7d" placeholder="2"><input data-k="company_cap_14d" placeholder="4"></div></div>
   </div>
   <div class="save-row">
     <button class="action" id="save">Save profile</button>
@@ -93,6 +107,23 @@
   </div>
 
   <div class="group">
+    <h2>Saved answers <span class="group-count" id="ans-count">0</span></h2>
+    <p class="subtitle" style="font-size:14px; margin:2px 0 14px">Your own answers to questions forms keep asking (salary, countries you can work in, GitHub, notice period).
+      Auto-apply fills them in when a form asks the same question. A close but not exact match is filled too, and the application is held for your review.</p>
+    <div style="max-width:760px">
+      <div style="display:flex; gap:8px; flex-wrap:wrap">
+        <input id="ans-q" placeholder="Question, e.g. What is your expected salary?" style="flex:2; min-width:240px">
+        <input id="ans-a" placeholder="Your answer" style="flex:1; min-width:160px">
+        <button class="action" id="ans-save">Save answer</button>
+      </div>
+      <div class="table-wrap" style="margin-top:12px"><table>
+        <thead><tr><th>Question</th><th>Answer</th><th></th></tr></thead>
+        <tbody id="ans-rows"><tr><td colspan="3" class="empty">No saved answers yet.</td></tr></tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <div class="group">
     <h2>Auto-apply history <span class="group-count" id="apps-count">0</span></h2>
     <div class="table-wrap apps-table">
       <table>
@@ -103,14 +134,16 @@
   </div>
 
   <script>
-    const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "")) ? esc(u) : "#");
 
     async function load() {
       const p = await (await fetch("/api/profile")).json();
       document.querySelectorAll("[data-k]").forEach((el) => {
         const v = p[el.dataset.k];
-        if (el.type === "checkbox") el.checked = !!v; else el.value = v || "";
+        if (el.type === "checkbox") el.checked = (v === undefined && el.dataset.default === "on") ? true : !!v;
+        else el.value = v ?? "";
       });
       const apps = await (await fetch("/api/applications")).json();
       document.getElementById("apps-count").textContent = apps.length;
@@ -118,7 +151,7 @@
         document.getElementById("apps-rows").innerHTML = apps.map((a) => `
           <tr>
             <td>${esc((a.ts || "").replace("T", " ").slice(0, 16))}</td>
-            <td class="role"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title || a.url)}</a>
+            <td class="role"><a href="${safeUrl(a.url)}" target="_blank" rel="noopener">${esc(a.title || a.url)}</a>
               <div class="company">${esc(a.company || "")}</div></td>
             <td class="status">${esc(a.status)}</td>
             <td class="summary">${esc((a.notes || []).join(" · "))}</td>
@@ -191,8 +224,34 @@
       }
     });
 
+    async function loadAnswers() {
+      const items = await (await fetch("/api/answers")).json();
+      document.getElementById("ans-count").textContent = items.length;
+      const rows = document.getElementById("ans-rows");
+      if (!items.length) {
+        rows.innerHTML = `<tr><td colspan="3" class="empty">No saved answers yet.</td></tr>`;
+        return;
+      }
+      rows.innerHTML = items.map((i, n) => `
+        <tr><td>${esc(i.question)}</td><td>${esc(i.answer)}</td>
+          <td><button class="action" data-del="${n}">Remove</button></td></tr>`).join("");
+      rows.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+        await fetch("/api/answers/delete", { method: "POST",
+          body: JSON.stringify({ question: items[+b.dataset.del].question }) });
+        loadAnswers();
+      }));
+    }
+    document.getElementById("ans-save").addEventListener("click", async () => {
+      const q = document.getElementById("ans-q"), a = document.getElementById("ans-a");
+      if (!q.value.trim() || !a.value.trim()) return;
+      const r = await fetch("/api/answers", { method: "POST",
+        body: JSON.stringify({ question: q.value.trim(), answer: a.value.trim() }) });
+      if (r.ok) { q.value = ""; a.value = ""; loadAnswers(); }
+    });
+
     load();
     loadAgentStatus();
+    loadAnswers();
   </script>
 </body>
 </html>

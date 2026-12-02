@@ -22,6 +22,20 @@ answer application forms — with you always in the loop.
   "why this company") using Claude, grounded **strictly** in your profile. It **never fabricates**, and
   AI-drafted answers always pause for your review.
 - **$5/month spend cap** on the AI agent, with an alert when reached.
+- **H-1B sponsor check** — each job shows whether the employer actually files H-1Bs (from public
+  Department of Labor records) and flags postings that say "no sponsorship" or "US citizens only".
+  A **🛂 H-1B sponsors** filter keeps only sponsor-friendly roles. Runs locally; company names you
+  look up never leave your machine.
+- **Strict filters** — hides roles above your seniority band (Staff, Principal, Lead, Manager, ...),
+  roles asking for more years than you set, clearance / citizenship roles, contract and part-time
+  roles, and help-desk / support titles. The dashboard says how many were hidden and why.
+- **Application history** — import past applications from other tools (e.g. a Tsenta CSV export) so
+  jobs you've already applied to are hidden and no company gets more than a few applications in a
+  short window (default 2 in 7 days, 4 in 14 days). `python3 history.py stats` shows applications
+  and outcomes per role family.
+- **Saved answers** — answer a recurring form question once (salary, countries you can work in,
+  GitHub, notice period) and auto-fill reuses it. Close-but-not-exact matches hold the application
+  for your review.
 
 ---
 
@@ -39,8 +53,8 @@ answer application forms — with you always in the loop.
 
 ```bash
 # 1. Clone and enter the repo
-git clone https://github.com/bhulakshminarayana1-lumenpulse/bright_main.git
-cd bright_main
+git clone https://github.com/Gowtham369/Role-Radar-co-pilot.git
+cd Role-Radar-co-pilot
 
 # 2. Create a virtual environment and install dependencies
 python3 -m venv .venv
@@ -55,10 +69,13 @@ cp .env.example .env               # optional — only for the AI agent
 # 4. Set a dashboard login (creates auth.json)
 python3 set_password.py
 
-# 5. Pull the first batch of jobs
+# 5. (Optional) download the H-1B sponsor index (~8 MB, refresh each quarter with --force)
+python3 sponsors.py install
+
+# 6. Pull the first batch of jobs
 python3 scraper.py
 
-# 6. Run the dashboard
+# 7. Run the dashboard
 python3 server.py
 ```
 
@@ -69,8 +86,10 @@ Then open **http://localhost:8765** and sign in with the username/password you j
 ## First-time configuration
 
 ### 1. Dashboard login (required)
-`python3 set_password.py` prompts for a username and password and writes `auth.json`
-(salted SHA-256; git-ignored). Run it again any time to change the login.
+`python3 set_password.py` prompts for a username and a password (10+ characters) and writes
+`auth.json` (PBKDF2-SHA256, readable only by you; git-ignored). Run it again any time to change the
+login. An older `auth.json` keeps working and is upgraded to the new hash the next time you sign in.
+After 5 wrong passwords in 15 minutes, sign-in pauses for that device.
 
 ### 2. Your profile (required)
 `cp profile.example.json profile.json`, then fill it in from the **Profile** page in the app
@@ -93,6 +112,65 @@ Then open **http://localhost:8765** and sign in with the username/password you j
 `companies.json` lists the ATS boards to scrape, grouped by provider (`greenhouse`, `lever`, `ashby`),
 each `{"slug": "...", "name": "..."}`. Add more companies by finding their ATS slug (the identifier in
 their careers-page URL). Re-run `python3 scraper.py` after editing.
+
+If a company's H-1B badge is wrong or missing, its brand name probably differs from the legal name it
+files under (Instacart files as "Maplebear Inc."). Add the legal name as `"h1b_name"`:
+`{"slug": "instacart", "name": "Instacart", "h1b_name": "Maplebear Inc."}`. Check a name with
+`python3 sponsors.py check "Maplebear Inc."`.
+
+---
+
+## H-1B sponsorship check
+
+Two signals, both computed locally on each refresh:
+
+1. **What the posting says.** The full job description is scanned for "we do not sponsor",
+   "must be a US citizen", "active security clearance" and the like (red badge), or for an offer of
+   visa sponsorship (green badge).
+2. **What the employer has done.** Every H-1B and green-card filing is public in Department of Labor
+   records. `python3 sponsors.py install` downloads a pre-built index of those filings (FY2020 onward,
+   ~325k employers, verified by SHA-256) into `data/h1b/`. Each company then gets a tier:
+
+| Badge | Meaning |
+|---|---|
+| H-1B: strong | Recent filings **and** green-card filings, few placed at client sites |
+| H-1B: moderate | Recent filings, little green-card evidence |
+| H-1B: weak | Old or very few filings |
+| H-1B: staffing firm | Most filings place workers at client sites |
+| No H-1B filings | The employer matched and has no filings |
+
+A badge ending in **?** (dashed border) is a best-guess name match; hover to see which employer it
+matched. If **Profile → Require sponsorship** is **Yes**, postings that rule sponsorship out are hidden
+automatically (the result count says how many). A tier describes past filings, not a promise for any
+given role, and none of this is legal advice. The index and matching rules come from the MIT-licensed
+[career-ops](https://github.com/santifer/career-ops) H-1B plugin and
+[h1b-sponsor-data](https://github.com/msampath/h1b-sponsor-data); see `THIRD_PARTY_NOTICES.md`.
+
+---
+
+## Strict filters, history and saved answers
+
+**Strict filters** are on by default. Tune them on the **Profile** page (titles to hide, the most
+years a posting may ask for, the per-company limits) or switch them off there. Add
+`show_filtered=1` to `/api/jobs` to see hidden roles with the reason each was hidden.
+
+**Import history** once, then again whenever you want to refresh it (re-importing replaces the
+previous import from that tool):
+
+```bash
+python3 history.py import-tsenta tsenta_applications.csv tsenta_tracker.csv
+python3 history.py stats
+```
+
+The applications CSV needs `companyName`, `jobTitle`, `url`, `createdAt` and `status` columns; only
+rows with a sent status (`COMPLETED`) count. The optional tracker CSV (`applicationId`, `status`)
+adds outcomes such as `REJECTED` or `INTERVIEWING`. Jobs you move to **Applied** in Role Radar's
+own pipeline count toward the limits too.
+
+**Saved answers** live on the **Profile** page (or `python3 answers.py add "question" "answer"`).
+Auto-fill uses them before the AI agent. An exact match (ignoring case, punctuation and
+"required") is treated like a profile field; a close match is filled but holds the application for
+your review.
 
 ---
 
@@ -143,6 +221,8 @@ solves CAPTCHAs, and it moves the job to **Applied** in your pipeline.
 |---|---|---|
 | `ANTHROPIC_API_KEY` | — | Enables the AI agent |
 | `AGENT_MONTHLY_BUDGET_USD` | `5` | Monthly spend cap for the AI agent |
+| `ROLE_RADAR_HOST` | `127.0.0.1` | Set to `0.0.0.0` to reach the dashboard from other devices on your network |
+| `ROLE_RADAR_PORT` | `8765` | Dashboard port |
 
 ### Files (all git-ignored unless noted)
 | Path | What |
@@ -156,10 +236,15 @@ solves CAPTCHAs, and it moves the job to **Applied** in your pipeline.
 | `data/applications.json` | Auto-apply history log |
 | `data/usage.json` | AI spend ledger (monthly) |
 | `data/agent_alerts.log` | Budget-alert log |
+| `data/h1b/` | H-1B index and lookup cache (created by `sponsors.py install`) |
+| `data/history.json` | Imported application history (created by `history.py import-tsenta`) |
+| `data/answers.json` | Your saved answers to screening questions |
 
 ### The server
-- Listens on **`0.0.0.0:8765`** — reachable at `http://localhost:8765` and on your LAN
-  (`http://<your-ip>:8765`). Sessions are in-memory, so a restart logs you out.
+- Listens on **`127.0.0.1:8765`** — only this computer can reach it. To use it from your phone on the
+  same Wi-Fi, set `ROLE_RADAR_HOST=0.0.0.0` in `.env` (the dashboard holds your profile and can launch
+  applications, so only do this on a network you trust). Sessions are in-memory and expire after 30
+  days; a restart or **Sign out** ends them.
 - Auto-refreshes jobs at **3, 7, 10, 15** US Central; you can also hit **Refresh jobs** in the UI.
 
 ---
@@ -172,9 +257,16 @@ matching.py       Skills-based match scoring
 server.py         stdlib HTTP dashboard + JSON API (port 8765); loads .env
 applier.py        Playwright form-filler (human-in-the-loop; never does CAPTCHAs)
 agent.py          AI screening-question answerer (Anthropic SDK) + $5 budget cap
+sponsors.py       H-1B sponsor index (install/lookup) and posting-language check
+filters.py        Strict filters: seniority, years asked, clearance, contract, support titles
+history.py        Past applications (Tsenta import), already-applied check, per-company limits
+answers.py        Saved answers to recurring screening questions
+auth.py           Password hashing, sessions, sign-in throttling
+storage.py        Atomic JSON file writes shared by everything above
 set_password.py   Create/rotate the dashboard login
-companies.json    ATS boards to scrape
+companies.json    ATS boards to scrape (+ optional h1b_name pins)
 static/           Frontend (aurora-glass dark theme): dashboard, pipeline, profile, ...
+tests/            Unit tests: python3 -m unittest discover tests
 ```
 
 ---
@@ -183,7 +275,8 @@ static/           Frontend (aurora-glass dark theme): dashboard, pipeline, profi
 
 - **Login page rejects me / server error on sign-in** — you haven't run `python3 set_password.py` yet
   (no `auth.json`).
-- **Profile page won't load** — you haven't created `profile.json` (`cp profile.example.json profile.json`).
+- **Profile page is blank** — fill it in and press Save; `profile.json` is created for you.
+- **No H-1B badges** — run `python3 sponsors.py install`, then **Refresh jobs**.
 - **Dashboard is empty** — run `python3 scraper.py` once, or click **Refresh jobs**.
 - **`Address already in use` on start** — a server is already running:
   `lsof -ti tcp:8765 | xargs kill -9` (macOS/Linux), then start again.

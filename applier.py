@@ -5,19 +5,21 @@ or leaves the browser window open for manual review.
 It NEVER attempts CAPTCHAs and never invents answers to custom questions —
 anything it can't fill confidently is left for the user.
 
-Usage:  python3 applier.py <apply_url> [--title T] [--company C] [--headless] [--no-submit] [--shot PATH]
+Usage:  python3 applier.py [--title=T] [--company=C] [--headless] [--no-submit] [--shot PATH] -- <apply_url>
 """
 import argparse
 import json
 import re
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
 import agent
+import answers
+import storage
 
 BASE = Path(__file__).resolve().parent
 PROFILE_FILE = BASE / "profile.json"
@@ -40,10 +42,8 @@ SUBMIT_RE = re.compile(r"submit|send application|apply", re.I)
 
 
 def log_entry(entry):
-    entries = json.loads(LOG_FILE.read_text()) if LOG_FILE.exists() else []
-    entries.append(entry)
-    LOG_FILE.parent.mkdir(exist_ok=True)
-    LOG_FILE.write_text(json.dumps(entries, indent=1))
+    # Atomic write: the dashboard may read this file while an application runs.
+    storage.append_json_list(LOG_FILE, entry, keep=1000)
 
 
 def label_for(el):
@@ -126,6 +126,44 @@ def answer_selects(page, profile):
     return answered
 
 
+def bank_fill_questions(page):
+    """Fill questions from your saved answer bank (answers.py).
+
+    Returns (filled, held): `held` lists close (not exact) matches, which hold
+    the application for your review like AI-drafted answers do.
+    """
+    items = answers.load()
+    if not items:
+        return [], []
+    filled, held = [], []
+    for el in page.query_selector_all("textarea, input[type='text'], input:not([type]), select"):
+        try:
+            if not el.is_visible() or el.input_value():
+                continue
+            label = label_for(el)
+            if not label or len(label) < 6:
+                continue
+            is_select = el.evaluate("e => e.tagName") == "SELECT"
+            options = None
+            if is_select:
+                options = [o.inner_text().strip() for o in el.query_selector_all("option")]
+                options = [o for o in options if o]
+            hit = answers.lookup(label, options=options, items=items)
+            if not hit:
+                continue
+            if is_select:
+                el.select_option(label=hit["answer"])
+            else:
+                el.fill(hit["answer"])
+            note = f"saved answer: {label[:45]}"
+            filled.append(note)
+            if not hit["exact"]:
+                held.append(note)
+        except Exception:
+            continue
+    return filled, held
+
+
 def ai_fill_questions(page, profile, company="", title=""):
     """Draft answers to the leftover free-text / select questions via the AI agent.
 
@@ -206,8 +244,12 @@ def main():
     ap.add_argument("--no-submit", action="store_true")
     ap.add_argument("--shot", default="", help="save a screenshot here after filling")
     args = ap.parse_args()
+    if urlparse(args.url).scheme != "https":
+        ap.error("the application URL must start with https://")
 
-    profile = json.loads(PROFILE_FILE.read_text())
+    profile = storage.read_json(PROFILE_FILE)
+    if not isinstance(profile, dict):
+        sys.exit("profile.json is missing — fill in the Profile page first.")
     entry = {
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "url": args.url, "title": args.title, "company": args.company,
@@ -234,14 +276,18 @@ def main():
             resume_ok = upload_resume(page, profile)
             page.wait_for_timeout(1500)  # let async resume upload begin
             answered = answer_selects(page, profile)
+            bank_filled, bank_held = bank_fill_questions(page)
             ai_filled = ai_fill_questions(page, profile, args.company, args.title)
             blockers = find_blockers(page)
 
             ai_note = (["AI drafted answers — auto-submit held for your review"]
                        if ai_filled else [])
+            if bank_held:
+                ai_note.append("close-match saved answers — auto-submit held for your review")
             entry["notes"] = (filled
-                              + ([f"resume uploaded"] if resume_ok else ["resume NOT uploaded"])
-                              + [f"answered: {a}" for a in answered] + ai_filled + ai_note + blockers)
+                              + (["resume uploaded"] if resume_ok else ["resume NOT uploaded"])
+                              + [f"answered: {a}" for a in answered] + bank_filled + ai_filled
+                              + ai_note + blockers)
 
             if args.shot:
                 page.wait_for_timeout(2000)
@@ -251,7 +297,7 @@ def main():
             # otherwise fall back to the profile default.
             want_submit = (args.submit or profile.get("auto_submit")) and not args.no_submit
             # AI-drafted answers always pause for human review — never auto-submitted.
-            if want_submit and not blockers and not ai_filled:
+            if want_submit and not blockers and not ai_filled and not bank_held:
                 for btn in page.query_selector_all("button[type='submit'], input[type='submit'], button"):
                     text = (btn.inner_text() or btn.get_attribute("value") or "").strip()
                     if btn.is_visible() and text and len(text) < 32 and SUBMIT_RE.search(text):
