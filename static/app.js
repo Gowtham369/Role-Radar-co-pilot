@@ -25,7 +25,9 @@ const state = {
   locations: new Set(),
   q: "",
   sortByMatch: false,
+  sortByAI: false,
   sponsorOnly: false,
+  jobs: [],
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -46,14 +48,15 @@ function jobsURL() {
   if (state.categories.size) p.set("categories", [...state.categories].join("|"));
   if (state.locations.size) p.set("locations", [...state.locations].join("|"));
   if (state.q) p.set("q", state.q);
-  if (state.sortByMatch) p.set("sort", "match");
+  if (state.sortByAI) p.set("sort", "ai");
+  else if (state.sortByMatch) p.set("sort", "match");
   if (state.sponsorOnly) p.set("sponsor", "1");
   return "/api/jobs?" + p.toString();
 }
 
 const matchCell = (j) => {
   if (j.match_pct == null) {
-    return `<td class="match match-none" title="Add your skills on the Profile page to see match scores">—</td>`;
+    return `<td class="match match-none" title="Add your skills on the Profile page to see match scores">—${aiPill(j)}</td>`;
   }
   const tier = j.match_pct >= 70 ? "hi" : j.match_pct >= 40 ? "mid" : "lo";
   const tip = j.matched_skills && j.matched_skills.length
@@ -62,7 +65,21 @@ const matchCell = (j) => {
   return `<td class="match" title="${esc(tip)}">
       <div class="match-pill match-${tier}">${j.match_pct}%</div>
       <div class="match-sub">${j.matched}/${j.total} skills</div>
+      ${aiPill(j)}
     </td>`;
+};
+
+/* Claude's fit score (tailor.py), shown under the keyword match once ranked. */
+const aiPill = (j) => {
+  if (!j.ai) return "";
+  const a = j.ai;
+  const tier = a.score >= 75 ? "hi" : a.score >= 60 ? "mid" : "lo";
+  const tip = [
+    `AI fit ${a.score}/100 (${a.verdict}): technical ${a.scores.technical}, experience ${a.scores.experience}, career ${a.scores.career}`,
+    ...(a.strengths || []).map((s) => "+ " + s),
+    ...(a.gaps || []).map((g) => "− " + g),
+  ].join("\n");
+  return `<div class="ai-pill match-${tier}" title="${esc(tip)}">✦ ${a.score}</div>`;
 };
 
 /* H-1B signals: what the posting says first, then the employer's DOL filing record. */
@@ -110,6 +127,8 @@ const rowHTML = (j) => `
         <a href="${safeUrl(j.url)}" target="_blank" rel="noopener">View posting →</a>
         <button class="chip track-btn" data-url="${esc(j.url)}" data-title="${esc(j.title)}"
           data-company="${esc(j.company)}" data-category="${esc(j.category)}">＋ Track</button>
+        <button class="chip tailor-btn" data-url="${esc(j.url)}" data-title="${esc(j.title)}"
+          data-company="${esc(j.company)}">✎ Tailor</button>
         <button class="chip auto-apply" data-url="${esc(j.url)}" data-title="${esc(j.title)}"
           data-company="${esc(j.company)}" data-category="${esc(j.category)}">⚡ Auto-apply</button>
       </td>
@@ -174,6 +193,7 @@ async function refreshJobs() {
     note += ` · ${data.hidden_filtered} filtered out (${parts})`;
   }
   $("#result-count").textContent = note;
+  state.jobs = data.jobs;
   renderRows(data.jobs);
 }
 
@@ -258,6 +278,42 @@ function bindSortMatch() {
   });
 }
 
+/* "✦ AI rank" scores the top 10 visible jobs that don't have a current AI
+   rank yet (one Claude call), then sorts by that score. */
+function bindAIRank() {
+  const btn = $("#ai-rank");
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    if (state.sortByAI && !btn.dataset.busy) {
+      state.sortByAI = false;
+      btn.classList.remove("on");
+      return refreshJobs();
+    }
+    btn.dataset.busy = "1";
+    btn.disabled = true;
+    btn.textContent = "✦ Ranking…";
+    try {
+      const r = await fetch("/api/rank", {
+        method: "POST",
+        body: JSON.stringify({ urls: state.jobs.map((j) => j.url), limit: 10 }),
+      }).then((x) => x.json());
+      state.sortByAI = true;
+      btn.classList.add("on");
+      await refreshJobs();
+      const spent = r.budget ? ` · $${r.budget.spent.toFixed(2)} of $${r.budget.limit.toFixed(0)} AI budget used this month` : "";
+      $("#result-count").textContent += r.error
+        ? ` · AI rank stopped: ${r.error}`
+        : ` · AI ranked ${r.ranked} new${spent}`;
+    } catch (e) {
+      alert("AI rank failed: " + e.message);
+    } finally {
+      delete btn.dataset.busy;
+      btn.disabled = false;
+      btn.textContent = "✦ AI rank top 10";
+    }
+  });
+}
+
 function bindSponsorOnly(meta) {
   const btn = $("#sponsor-only");
   if (!btn) return;
@@ -316,7 +372,9 @@ async function showApplyModal(job) {
     profileCache = await fetchJSON("/api/profile").catch(() => null);
   }
   const p = profileCache || {};
-  const ready = p.first_name && p.last_name && p.email && p.resume_path;
+  const tailored = await fetchJSON("/api/tailored?url=" + encodeURIComponent(job.url)).catch(() => ({}));
+  const hasTailored = tailored.exists && tailored.has_pdf;
+  const ready = p.first_name && p.last_name && p.email && (p.resume_path || hasTailored);
   const aiNote = p.ai_answer_questions
     ? "AI-drafted answers to screening questions always pause for your review."
     : "Any custom questions it can't fill are left open for you.";
@@ -329,7 +387,13 @@ async function showApplyModal(job) {
       ${ready ? `
         <p class="m-info">The agent will open the application on this Mac and fill it from your profile.</p>
         <p class="m-info">Applying as <b>${esc(p.first_name)} ${esc(p.last_name)}</b> · ${esc(p.email)}<br>
-           Resume: <code>${esc(p.resume_path)}</code></p>
+           Resume: <code>${esc(p.resume_path || "(none set)")}</code></p>
+        ${hasTailored ? `
+        <label class="m-info" style="display:flex; gap:10px; align-items:flex-start; cursor:pointer">
+          <input type="checkbox" id="use-tailored" checked style="width:auto; margin-top:3px">
+          <span><b>Use the tailored resume and cover letter</b> made for this job
+            (<a href="${esc(tailored.files.resume)}" target="_blank" rel="noopener">view</a>).</span>
+        </label>` : ""}
         <label class="m-info" style="display:flex; gap:10px; align-items:flex-start; cursor:pointer">
           <input type="checkbox" id="one-submit" ${p.auto_submit ? "checked" : ""} style="width:auto; margin-top:3px">
           <span><b>Auto-submit this one</b> — press the final Submit for me if everything fills cleanly.
@@ -354,7 +418,8 @@ async function showApplyModal(job) {
       e.target.textContent = "Launching…";
       try {
         const oneSubmit = !!(overlay.querySelector("#one-submit") || {}).checked;
-        const body = Object.assign({}, job, { auto_submit: oneSubmit });
+        const useTailored = !!(overlay.querySelector("#use-tailored") || {}).checked;
+        const body = Object.assign({}, job, { auto_submit: oneSubmit, use_tailored: useTailored });
         const r = await fetchJSON("/api/apply", { method: "POST", body: JSON.stringify(body) });
         overlay.querySelector(".modal").innerHTML = `
           <h2>Agent launched ⚡</h2>
@@ -372,6 +437,78 @@ async function showApplyModal(job) {
     }
   });
 }
+
+/* ---- tailored resume + cover letter modal ---- */
+function tailoredResultHTML(t) {
+  const f = t.files || {};
+  const link = (href, label) => href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${label}</a>` : "";
+  const gaps = (t.requirements || []).filter((r) => r.status === "gap");
+  const kw = (t.keywords || []).filter((k) => k.status !== "on resume");
+  return `
+    <p class="m-info">${link(f.resume, "Resume")} · ${link(f.cover_letter, "Cover letter")}
+       · plain text: ${link(f.resume_text, "resume")}, ${link(f.cover_letter_text, "cover letter")}</p>
+    ${t.has_pdf ? "" : `<p class="m-info m-dim">Saved as a web page; open it and use Print → Save as PDF.</p>`}
+    ${t.review && t.review.overall ? `<p class="m-info"><b>Reviewer:</b> ${esc(t.review.overall)}</p>` : ""}
+    ${gaps.length ? `<p class="m-info"><b>Honest gaps:</b> ${gaps.map((g) => esc(g.requirement)).join("; ")}</p>` : ""}
+    ${kw.length ? `<p class="m-info"><b>Keywords not on the resume:</b> ${kw.map((k) => esc(k.keyword) + (k.status === "gap" ? " (gap)" : " (you have it)")).join(", ")}</p>` : ""}
+    ${(t.warnings || []).length ? `<details class="m-info"><summary><b>${t.warnings.length} thing${t.warnings.length === 1 ? "" : "s"} removed or to check</b> (fact check against your master resume)</summary>
+       <ul>${t.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></details>` : ""}
+    <p class="m-info m-dim">Read it before you send it. Cost about $${Number(t.cost_usd || 0).toFixed(2)}.</p>`;
+}
+
+async function showTailorModal(job) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `<div class="modal"><h2>Tailored resume</h2><p class="m-info">Loading…</p></div>`;
+  document.body.appendChild(overlay);
+  const modal = overlay.querySelector(".modal");
+  const existing = await fetchJSON("/api/tailored?url=" + encodeURIComponent(job.url)).catch(() => ({}));
+
+  const form = (needPosting, error) => `
+    <h2>Tailor for this job</h2>
+    <p class="m-job"><b>${esc(job.title)}</b> at <b>${esc(job.company)}</b></p>
+    <p class="m-info">Claude drafts a resume and cover letter from your master resume (Profile page),
+       a second pass reviews it like a hiring manager, then a fact check removes anything that isn't in
+       your own resume. Takes a minute or two and about $0.10–0.15 of your monthly AI budget.</p>
+    ${error ? `<p class="m-info" style="color:var(--bad,#f87171)">${esc(error)}</p>` : ""}
+    <label class="m-info">${needPosting ? "<b>Paste the full job description</b> (only a short summary is saved for this job):"
+                                         : "Job description (optional; leave empty to use the saved posting):"}</label>
+    <textarea id="t-desc" rows="6" style="width:100%"></textarea>
+    <div class="m-actions">
+      <button class="chip" data-act="cancel">Cancel</button>
+      <button class="action" data-act="tailor">${existing.exists ? "Make a new version" : "Tailor"}</button>
+    </div>
+    ${existing.exists ? `<hr><p class="m-info"><b>Current version</b> (${esc(new Date(existing.created_at).toLocaleString())})</p>${tailoredResultHTML(existing)}` : ""}`;
+
+  modal.innerHTML = form(false, "");
+  overlay.addEventListener("click", async (e) => {
+    const act = e.target.dataset && e.target.dataset.act;
+    if (e.target === overlay || act === "cancel") return overlay.remove();
+    if (act !== "tailor") return;
+    e.target.disabled = true;
+    e.target.textContent = "Working… (1–2 min)";
+    const description = (modal.querySelector("#t-desc") || {}).value || "";
+    try {
+      const resp = await fetch("/api/tailor", {
+        method: "POST", body: JSON.stringify({ url: job.url, description }),
+      });
+      const r = await resp.json();
+      if (r.error === "need_posting") return (modal.innerHTML = form(true, r.detail));
+      if (!resp.ok) return (modal.innerHTML = form(false, r.error || "Something went wrong."));
+      modal.innerHTML = `<h2>Tailored ✎</h2>
+        <p class="m-job"><b>${esc(job.title)}</b> at <b>${esc(job.company)}</b></p>
+        ${tailoredResultHTML(r)}
+        <div class="m-actions"><button class="chip" data-act="cancel">Done</button></div>`;
+    } catch (err) {
+      modal.innerHTML = form(false, "Couldn't reach Role Radar: " + err.message);
+    }
+  });
+}
+
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest && e.target.closest(".tailor-btn");
+  if (btn) showTailorModal({ url: btn.dataset.url, title: btn.dataset.title, company: btn.dataset.company });
+});
 
 document.addEventListener("click", (e) => {
   const btn = e.target.closest && e.target.closest(".auto-apply");
@@ -423,6 +560,7 @@ async function init(bind = true) {
     bindCategoryChips(meta);
     bindLocationPicker(meta);
     bindSortMatch();
+    bindAIRank();
     bindSponsorOnly(meta);
     bindUsToggle();
     bindSearch();

@@ -162,6 +162,11 @@ def summarize(text, limit=240):
     return cut + "…"
 
 
+# Full posting text kept for AI ranking and tailoring (tailor.py). The
+# dashboard API strips it, so the browser never downloads it.
+DESC_CHARS = 8000
+
+
 def fetch_json(url):
     req = urllib.request.Request(url, headers=HEADERS)
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
@@ -194,6 +199,7 @@ def fetch_greenhouse(company):
             "location": (j.get("location") or {}).get("name", ""),
             "url": web_url(j.get("absolute_url")),
             "summary": summarize(text),
+            "description": text[:DESC_CHARS],
             "tech": extract_tech(j["title"] + " " + text),
             "visa": sponsors.posting_stance(text),
             **filters.scan_posting(j["title"], text),
@@ -231,6 +237,7 @@ def fetch_lever(company):
             "location": loc,
             "url": web_url(j.get("hostedUrl")),
             "summary": summarize(desc),
+            "description": (desc + " " + lever_lists(j)).strip()[:DESC_CHARS],
             "tech": extract_tech(j["text"] + " " + desc),
             "visa": sponsors.posting_stance(desc + " " + lever_lists(j)),
             **filters.scan_posting(j["text"], desc + " " + lever_lists(j)),
@@ -261,6 +268,7 @@ def fetch_ashby(company):
             "location": "; ".join(l for l in locs if l),
             "url": web_url(j.get("jobUrl")),
             "summary": summarize(desc),
+            "description": desc[:DESC_CHARS],
             "tech": extract_tech(j["title"] + " " + desc),
             "visa": sponsors.posting_stance(desc),
             **filters.scan_posting(j.get("title", ""), desc),
@@ -290,6 +298,7 @@ def fetch_remotive():
             "location": j.get("candidate_required_location", "") or "Remote",
             "url": web_url(j.get("url")),
             "summary": summarize(desc),
+            "description": desc[:DESC_CHARS],
             "tech": extract_tech(j.get("title", "") + " " + desc),
             "visa": sponsors.posting_stance(desc),
             **filters.scan_posting(j.get("title", ""), desc),

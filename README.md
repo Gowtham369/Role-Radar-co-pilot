@@ -21,7 +21,14 @@ answer application forms — with you always in the loop.
 - **AI screening-question agent** *(optional)* — drafts answers to free-text questions ("years with X",
   "why this company") using Claude, grounded **strictly** in your profile. It **never fabricates**, and
   AI-drafted answers always pause for your review.
-- **$5/month spend cap** on the AI agent, with an alert when reached.
+- **AI fit ranking** *(optional)* — **✦ AI rank top 10** has Claude score the jobs on screen 0–100 on
+  technical, experience and career fit, with honest strengths and gaps. Cached, so a job is scored once
+  until your resume changes.
+- **Tailored resume + cover letter per job** *(optional)* — **✎ Tailor** drafts both from your master
+  resume, has a second "hiring manager" pass critique them, then a plain-code fact check removes any
+  number, employer, degree or certificate that isn't in your own resume. Saved as PDF next to the job;
+  the auto-apply modal can upload it instead of your default resume.
+- **$5/month spend cap** on all AI features together, with an alert when reached.
 - **H-1B sponsor check** — each job shows whether the employer actually files H-1Bs (from public
   Department of Labor records) and flags postings that say "no sponsorship" or "US citizens only".
   A **🛂 H-1B sponsors** filter keeps only sponsor-friendly roles. Runs locally; company names you
@@ -196,12 +203,36 @@ when reached — with a desktop alert (macOS), an in-app banner, and a log line 
 not invent years of experience). AI-drafted answers **always** pause for your review — they are never
 auto-submitted, even with `auto_submit` on.
 
+### AI ranking and tailored resumes
+
+Both use the same key and the same monthly cap as the screening-question agent.
+
+1. On the **Profile** page, paste your whole resume as text into **Master resume** and save. This is
+   the only source either feature may use: tailoring can reorder, select and reword it, never add to it.
+2. On the dashboard, filter to the jobs you care about and press **✦ AI rank top 10**. Each ranked job
+   gets a **✦ score** under its keyword match (hover for strengths and gaps), and the list sorts by it.
+   Press again to rank the next 10; it skips jobs already ranked. About 3 cents per 10 jobs.
+3. On a job worth applying to, press **✎ Tailor**. In a minute or two you get a resume and cover letter
+   (PDF, plus plain text for pasting), the posting's requirements you meet and don't, posting keywords
+   missing from the resume, and a list of anything the fact check removed. About $0.10–0.15 per job.
+   If only a short summary of the posting was saved, it asks you to paste the full description.
+4. **⚡ Auto-apply** then offers **"Use the tailored resume and cover letter"** for that job.
+
+Always read a tailored resume before you send it. Files are saved in `data/tailored/` (git-ignored).
+PDFs are made with the same Playwright Chromium that auto-apply uses; without it you get an HTML file
+to print to PDF.
+
+The ranking rubric and the draft → review → revise loop are adapted from
+[ai-job-search](https://github.com/MadsLorentzen/ai-job-search) by Mads Lorentzen (MIT); see
+`THIRD_PARTY_NOTICES.md`.
+
 ---
 
 ## Using the app
 
 - **Dashboard** — US roles, tiles per category, search, category filters, and **⌁ Best match** sort.
-  Each row has **View posting**, **＋ Track**, and **⚡ Auto-apply**.
+  **✦ AI rank top 10** adds Claude's fit score. Each row has **View posting**, **＋ Track**,
+  **✎ Tailor**, and **⚡ Auto-apply**.
 - **New positions** — all tracked roles worldwide with a location picker.
 - **Recent** — roles grouped by posting age.
 - **Pipeline** — your kanban board; move cards, add notes, remove.
@@ -239,6 +270,8 @@ solves CAPTCHAs, and it moves the job to **Applied** in your pipeline.
 | `data/h1b/` | H-1B index and lookup cache (created by `sponsors.py install`) |
 | `data/history.json` | Imported application history (created by `history.py import-tsenta`) |
 | `data/answers.json` | Your saved answers to screening questions |
+| `data/ranks.json` | Cached AI fit scores |
+| `data/tailored/` | Tailored resumes and cover letters, one folder per job |
 
 ### The server
 - Listens on **`127.0.0.1:8765`** — only this computer can reach it. To use it from your phone on the
@@ -257,6 +290,7 @@ matching.py       Skills-based match scoring
 server.py         stdlib HTTP dashboard + JSON API (port 8765); loads .env
 applier.py        Playwright form-filler (human-in-the-loop; never does CAPTCHAs)
 agent.py          AI screening-question answerer (Anthropic SDK) + $5 budget cap
+tailor.py         AI fit ranking + tailored resume / cover letter per job (same budget)
 sponsors.py       H-1B sponsor index (install/lookup) and posting-language check
 filters.py        Strict filters: seniority, years asked, clearance, contract, support titles
 history.py        Past applications (Tsenta import), already-applied check, per-company limits

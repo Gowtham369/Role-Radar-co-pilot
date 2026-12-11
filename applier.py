@@ -91,6 +91,16 @@ def fill_text_fields(page, profile):
     return filled
 
 
+def with_overrides(profile, resume="", cover_letter=""):
+    """Per-job tailored files (from tailor.py) take the place of the profile's."""
+    profile = dict(profile)
+    if resume and Path(resume).is_file():
+        profile["resume_path"] = resume
+    if cover_letter and Path(cover_letter).is_file():
+        profile["cover_letter"] = Path(cover_letter).read_text(encoding="utf-8").strip()
+    return profile
+
+
 def upload_resume(page, profile):
     resume = profile.get("resume_path", "")
     if not resume or not Path(resume).expanduser().is_file():
@@ -243,6 +253,9 @@ def main():
                     help="force auto-submit for this run (per-job override)")
     ap.add_argument("--no-submit", action="store_true")
     ap.add_argument("--shot", default="", help="save a screenshot here after filling")
+    ap.add_argument("--resume", default="", help="upload this resume instead of the profile's")
+    ap.add_argument("--cover-letter", default="",
+                    help="text file whose contents fill the cover letter box for this job")
     args = ap.parse_args()
     if urlparse(args.url).scheme != "https":
         ap.error("the application URL must start with https://")
@@ -250,6 +263,7 @@ def main():
     profile = storage.read_json(PROFILE_FILE)
     if not isinstance(profile, dict):
         sys.exit("profile.json is missing — fill in the Profile page first.")
+    profile = with_overrides(profile, args.resume, args.cover_letter)
     entry = {
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "url": args.url, "title": args.title, "company": args.company,

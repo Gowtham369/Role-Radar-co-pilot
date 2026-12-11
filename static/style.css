@@ -218,3 +218,11 @@ td.apply .auto-apply { margin-top: 8px; display: inline-flex; font-size: 12px; p
 .selected-locs { display: flex; gap: 6px; flex-wrap: wrap; }
 .selected-locs .chip { padding: 5px 12px; }
 .selected-locs .chip::after { content: "✕"; font-size: 11px; opacity: 0.8; margin-left: 2px; }
+
+/* AI fit score under the keyword match (tailor.py) */
+.ai-pill {
+  display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px;
+  font-weight: 600; color: var(--mc); background: var(--mbg); border: 1px solid var(--mbd); cursor: help;
+}
+.modal details ul { margin: 6px 0 0 18px; }
+.modal textarea { font: inherit; }
