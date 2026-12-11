@@ -65,6 +65,7 @@ import matching   # noqa: E402
 import scraper    # noqa: E402
 import sponsors   # noqa: E402
 import storage    # noqa: E402
+import tailor     # noqa: E402
 
 STATIC = BASE / "static"
 DATA_FILE = BASE / "data" / "jobs.json"
@@ -77,7 +78,8 @@ PORT = int(os.environ.get("ROLE_RADAR_PORT", "8765"))
 MAX_BODY = 1024 * 1024  # largest request body accepted (1 MB)
 
 MIME = {".html": "text/html", ".css": "text/css", ".js": "application/javascript",
-        ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png"}
+        ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
+        ".pdf": "application/pdf", ".txt": "text/plain"}
 
 # Pages are only ever served from this origin; inline <script>/<style> blocks
 # in the HTML pages are why 'unsafe-inline' is still needed.
@@ -108,7 +110,7 @@ STAGES = ["saved", "applied", "interviewing", "offer", "rejected"]
 
 PROFILE_KEYS = ["first_name", "last_name", "email", "phone", "location", "linkedin",
                 "website", "resume_path", "cover_letter", "skills", "experience_summary",
-                "work_authorized_us", "require_sponsorship", "auto_submit",
+                "master_resume", "work_authorized_us", "require_sponsorship", "auto_submit",
                 "ai_answer_questions", "strict_filters", "exclude_title_words",
                 "max_years_required", "company_cap_7d", "company_cap_14d"]
 
@@ -277,10 +279,18 @@ def query_jobs(data, q, profile):
         kept.append(dict(j, filtered=why) if why else j)
     jobs = kept
 
-    # Annotate every job with a match score against the saved skills.
+    # Annotate every job with a match score against the saved skills, and
+    # with its AI rank when one is cached for the current profile. The full
+    # posting text stays on the server (it's only for ranking and tailoring).
     skills = matching.parse_skills(profile.get("skills", ""))
-    jobs = [dict(j, **matching.score_job(j, skills)) for j in jobs]
-    if skills and arg("sort") == "match":
+    ai = tailor.ranks_for(jobs, profile)
+    jobs = [{k: v for k, v in dict(j, **matching.score_job(j, skills),
+                                   ai=public_rank(ai.get(j.get("url")))).items()
+             if k != "description"} for j in jobs]
+    if arg("sort") == "ai":
+        jobs.sort(key=lambda j: ((j.get("ai") or {}).get("score", -1), j.get("match_pct") or 0),
+                  reverse=True)
+    elif skills and arg("sort") == "match":
         jobs.sort(key=lambda j: (j.get("match_pct") or 0,
                                  -sponsors.TIER_ORDER.get((j.get("sponsor") or {}).get("tier"), 9),
                                  j.get("posted_at") or ""),
@@ -289,6 +299,16 @@ def query_jobs(data, q, profile):
             "has_skills": bool(skills), "needs_sponsorship": needs_sponsorship(profile),
             "hidden_no_sponsorship": hidden, "hidden_by": hidden_by,
             "hidden_filtered": sum(hidden_by.values()), "jobs": jobs}
+
+
+def public_rank(rank):
+    if not rank:
+        return None
+    return {k: rank.get(k) for k in ("score", "verdict", "scores", "strengths", "gaps")}
+
+
+def find_job(data, url):
+    return next((j for j in data.get("jobs", []) if j.get("url") == url), None)
 
 
 def job_meta(data):
@@ -323,12 +343,30 @@ def job_meta(data):
     }
 
 
-def apply_command(url, title, company, submit):
+def apply_command(url, title, company, submit, resume=None, cover_letter=None):
     """argv for the applier. Values go in --opt=value form and the URL after
     `--`, so a title starting with "-" can never be read as a flag."""
-    return [sys.executable, str(BASE / "applier.py"),
-            f"--title={title}", f"--company={company}",
-            "--submit" if submit else "--no-submit", "--", url]
+    cmd = [sys.executable, str(BASE / "applier.py"),
+           f"--title={title}", f"--company={company}",
+           "--submit" if submit else "--no-submit"]
+    if resume:
+        cmd.append(f"--resume={resume}")
+    if cover_letter:
+        cmd.append(f"--cover-letter={cover_letter}")
+    return cmd + ["--", url]
+
+
+def tailored_view(meta):
+    """What the dashboard shows for a tailored job (no resume text in bulk)."""
+    files = {stem: f"/api/tailored/file?key={meta['key']}&name={name}"
+             for stem, name in (meta.get("files") or {}).items()}
+    for stem in ("resume", "cover_letter"):
+        files[stem + "_text"] = f"/api/tailored/file?key={meta['key']}&name={stem}.txt"
+    return {"exists": True, "key": meta.get("key"), "created_at": meta.get("created_at"),
+            "files": files, "has_pdf": str((meta.get("files") or {}).get("resume", "")).endswith(".pdf"),
+            "requirements": meta.get("requirements", []), "review": meta.get("review", {}),
+            "keywords": meta.get("keywords", []), "warnings": meta.get("warnings", []),
+            "cost_usd": meta.get("cost_usd")}
 
 
 def valid_job_url(url):
@@ -461,6 +499,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.OK, load_profile())
         elif route == "/api/answers":
             self._send(HTTPStatus.OK, answers.load())
+        elif route == "/api/tailored":
+            url = parse_qs(parsed.query).get("url", [""])[0]
+            meta = tailor.load_tailored(url) if url else None
+            self._send(HTTPStatus.OK, tailored_view(meta) if meta else {"exists": False})
+        elif route == "/api/tailored/file":
+            self._tailored_file(parse_qs(parsed.query))
         elif route == "/api/applications":
             apps = storage.read_json(APPLICATIONS_FILE, [])
             self._send(HTTPStatus.OK, list(reversed(apps if isinstance(apps, list) else []))[:50])
@@ -485,6 +529,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/refresh": self._refresh,
                 "/api/answers": self._save_answer,
                 "/api/answers/delete": self._delete_answer,
+                "/api/rank": self._rank,
+                "/api/tailor": self._tailor,
             }.get(route)
             if handler is None:
                 return self._send(HTTPStatus.NOT_FOUND, {"error": "not found"})
@@ -557,7 +603,13 @@ class Handler(BaseHTTPRequestHandler):
             raise BadRequest("bad job url")
         profile = load_profile()
         missing = [k for k in ("first_name", "last_name", "email") if not profile.get(k)]
-        resume = profile.get("resume_path", "")
+        # "Use tailored resume" in the approval modal: hand the applier this
+        # job's tailored PDF and cover letter instead of the profile defaults.
+        tailored_resume = tailored_cover = None
+        if job.get("use_tailored") is True:
+            tailored_resume = tailor.tailored_file(url, "resume.pdf")
+            tailored_cover = tailor.tailored_file(url, "cover_letter.txt")
+        resume = str(tailored_resume) if tailored_resume else profile.get("resume_path", "")
         if not resume or not Path(resume).expanduser().is_file():
             missing.append("resume_path (file not found)")
         if missing:
@@ -566,7 +618,8 @@ class Handler(BaseHTTPRequestHandler):
         # to the profile default when the client doesn't send one.
         override = job.get("auto_submit")
         submit = override if isinstance(override, bool) else bool(profile.get("auto_submit"))
-        cmd = apply_command(url, _text(job.get("title"), 300), _text(job.get("company"), 300), submit)
+        cmd = apply_command(url, _text(job.get("title"), 300), _text(job.get("company"), 300), submit,
+                            resume=tailored_resume, cover_letter=tailored_cover)
         subprocess.Popen(cmd, cwd=str(BASE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # Launching an application moves the job into the "applied" column.
         upsert_tracked(job, stage="applied")
@@ -575,6 +628,46 @@ class Handler(BaseHTTPRequestHandler):
             "mode": ("auto-submit (holds for CAPTCHAs or AI-drafted answers)"
                      if submit else "fill, then leave open for your review"),
         })
+
+    def _rank(self):
+        """AI-rank the jobs the dashboard is showing (top ones without a current rank)."""
+        body = self._read_json()
+        urls = body.get("urls")
+        if not isinstance(urls, list) or not urls:
+            raise BadRequest("urls must be a non-empty list")
+        data = load_data()
+        by_url = {j.get("url"): j for j in data.get("jobs", [])}
+        jobs = [by_url[u] for u in urls[:200] if isinstance(u, str) and u in by_url]
+        limit = body.get("limit") if isinstance(body.get("limit"), int) else 10
+        result = tailor.rank_jobs(jobs, load_profile(), limit=limit, force=body.get("force") is True)
+        self._send(HTTPStatus.OK, dict(result, budget=agent.budget_status()))
+
+    def _tailor(self):
+        """Draft, review and fact-check a resume and cover letter for one job.
+        Takes a minute or two; the browser waits on this request."""
+        body = self._read_json()
+        url = _text(body.get("url"))
+        job = find_job(load_data(), url) if valid_job_url(url) else None
+        if not job:
+            raise BadRequest("unknown job")
+        pasted = _text(body.get("description"), tailor.TAILOR_DESC_CHARS).strip()
+        if pasted:
+            job = dict(job, description=pasted)
+        meta = tailor.tailor(job, load_profile())
+        if meta.get("error"):
+            code = HTTPStatus.UNPROCESSABLE_ENTITY if meta["error"] == "need_posting" else HTTPStatus.CONFLICT
+            return self._send(code, meta)
+        self._send(HTTPStatus.OK, tailored_view(meta))
+
+    def _tailored_file(self, q):
+        key = q.get("key", [""])[0]
+        name = q.get("name", [""])[0]
+        if not tailor.valid_key(key) or name not in tailor.FILE_NAMES:
+            return self._send(HTTPStatus.BAD_REQUEST, {"error": "bad file request"})
+        path = tailor.TAILORED_DIR / key / name
+        if not path.is_file():
+            return self._send(HTTPStatus.NOT_FOUND, {"error": "not found"})
+        self._send(HTTPStatus.OK, path.read_bytes(), MIME.get(path.suffix, "text/plain"))
 
     def _refresh(self):
         try:

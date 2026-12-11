@@ -94,6 +94,15 @@ class Http(unittest.TestCase):
         big = {"Content-Length": str(server.MAX_BODY + 1)}
         self.assertEqual(self.request("POST", "/api/tracker", headers=big).status, 400)
 
+    def test_tailored_file_rejects_bad_requests(self):
+        bad = ["key=../../etc&name=resume.pdf", "key=0123456789abcdef&name=meta.json",
+               "key=0123456789abcdef&name=../profile.json", "key=ZZZZ&name=resume.pdf"]
+        for q in bad:
+            self.assertEqual(self.request("GET", "/api/tailored/file?" + q).status, 400, q)
+        self.assertEqual(self.request("GET", "/api/tailored/file?key=0123456789abcdef&name=resume.pdf").status, 404)
+        self.assertEqual(self.request("POST", "/api/rank", body='{"urls": "x"}').status, 400)
+        self.assertEqual(self.request("POST", "/api/tailor", body='{"url": "https://nope.example/1"}').status, 400)
+
     def test_static_traversal(self):
         self.assertIn(self.request("GET", "/static/../server.py").status, (403, 404))
         self.assertEqual(self.request("GET", "/static/app.js").status, 200)
